@@ -449,7 +449,8 @@
     "items_left_other": "{{count}} files left",
     "minutes_left_one": "{{count}} minute left",
     "minutes_left_other": "{{count}} minutes left",
-    "unlimited": "Available"
+    "unlimited": "Available",
+    "boosted": "⚡ Allowed until {{until}}"
   },
   "devices": {
     "title": "Tablets",
@@ -490,7 +491,9 @@
     "history_one": "Last day",
     "history_other": "Last {{count}} days",
     "days_one": "{{count}} day",
-    "days_other": "{{count}} days"
+    "days_other": "{{count}} days",
+    "boosted": "extra time",
+    "boostedHelp": "Started during “Allow now”: uses up no file of today."
   },
   "errors": {
     "upload_too_large": "The file is larger than {{max_mb}} MB.",
@@ -533,7 +536,8 @@
     "webdav_auth_failed": "The WebDAV server refused the login (PACKS_WEBDAV_USER, PACKS_WEBDAV_PASSWORD).",
     "webdav_error": "The WebDAV server answered with error {{status}}.",
     "webdav_bad_listing": "The WebDAV server sent a folder listing that can't be read.",
-    "webdav_pack_not_found": "{{name}} is no longer in the WebDAV folder."
+    "webdav_pack_not_found": "{{name}} is no longer in the WebDAV folder.",
+    "group_not_found": "A selected group no longer exists."
   },
   "pickers": {
     "thumbTitle": "Thumbnail for \"{{title}}\"",
@@ -573,5 +577,22 @@
     "versionCode": "Version code",
     "upload": "Upload",
     "uploading": "Uploading…"
+  },
+  "boost": {
+    "allowNow": "Allow now",
+    "title": "Allow now",
+    "help": "Lifts every rule (lockouts, blocked days, limits, gems) for a while. Files started now don't use up today's files or gems. Minutes still count. Afterwards the normal rules apply again, with grace.",
+    "howLong": "How long",
+    "minutes_one": "{{count}} min",
+    "minutes_other": "{{count}} min",
+    "other": "Other:",
+    "what": "What",
+    "everything": "Everything",
+    "start_one": "Allow for {{count}} minute",
+    "start_other": "Allow for {{count}} minutes",
+    "running_one": "Allowed · {{count}} min left",
+    "running_other": "Allowed · {{count}} min left",
+    "change": "Change",
+    "stop": "Stop"
   }
 }

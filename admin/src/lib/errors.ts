@@ -11,6 +11,7 @@ const KNOWN = new Set([
   "image_too_large",
   "network",
   "unknown_groups",
+  "group_not_found",
   "unknown_rule",
   "unknown_swap",
   "unknown_wish",

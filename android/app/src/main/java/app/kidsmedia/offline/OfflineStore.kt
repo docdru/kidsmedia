@@ -10,6 +10,7 @@ import app.kidsmedia.data.OfflineEvent
 import app.kidsmedia.data.Snapshot
 import app.kidsmedia.data.SnapshotRule
 import app.kidsmedia.data.SnapshotUsage
+import app.kidsmedia.rules.BoostWindow
 import app.kidsmedia.rules.Decision
 import app.kidsmedia.rules.Rule
 import app.kidsmedia.rules.RulesEngine
@@ -128,7 +129,7 @@ class OfflineStore(
                 gemsPaid = paidOn(snap.usage, spends, day)
             )
         val limitsDay = if (day != today) day.dayOfWeek.value - 1 else null
-        return RulesEngine.evaluate(
+        val decision = RulesEngine.evaluate(
             rules,
             usage,
             snap.groupIds.toSet(),
@@ -137,6 +138,8 @@ class OfflineStore(
             now,
             limitsDay = limitsDay
         )
+        // A grown-up's "allow now" lifts the rules offline too, until it ends (§3.6).
+        return RulesEngine.withBoost(decision, boostOf(snap, zone), groupId, now)
     }
 
     /** Remember the gems spent by plays that count now and didn't before; returns all spends known. */
@@ -252,6 +255,13 @@ class OfflineStore(
                 messageDe = r.messageDe,
                 messageEl = r.messageEl
             )
+        }
+
+        /** The snapshot's boost (§3.6) in the server's zone; null without one or if unreadable. */
+        fun boostOf(snap: Snapshot, zone: ZoneId): BoostWindow? {
+            val b = snap.boost ?: return null
+            val ends = runCatching { OffsetDateTime.parse(b.endsAt).atZoneSameInstant(zone) }.getOrNull() ?: return null
+            return BoostWindow(ends, b.allGroups, b.groupIds.toSet())
         }
 
         /** Snapshot balance minus the gems spent offline since; a spend never goes below 0 (§16.1). */

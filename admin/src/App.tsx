@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { ApiError, api, setCsrfToken, type Me } from "./api/client";
 import { SUPPORTED_LOCALES, rememberLocale, type Locale } from "./i18n";
 import Activity from "./pages/Activity";
+import Boost from "./pages/Boost";
 import Devices from "./pages/Devices";
 import Ideas from "./pages/Ideas";
 import Library from "./pages/Library";
@@ -120,6 +121,7 @@ function Main({ me }: { me: Me }) {
           ))}
         </nav>
         <div className="tools">
+          <Boost />
           <select
             aria-label={t("language.label")}
             value={i18n.resolvedLanguage}

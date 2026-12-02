@@ -44,6 +44,9 @@ export type Problem = NonNullable<NonNullable<EditorTaskTexts["problems"]>[Level
 export type ProblemAudio = NonNullable<NonNullable<NonNullable<EditorTaskTexts["problem_audio"]>[Level]>[number]>;
 /** A done task in GET /api/admin/activities/done, with its stars and photos (SPEC §17.3). */
 export type DoneEntry = Schemas["DoneOut"];
+/** "Allow now" (SPEC §3.6): the running boost, null = none. */
+export type BoostState = Schemas["BoostState"];
+export type BoostIn = Schemas["BoostIn"];
 /** One page of done tasks, newest first; `next_before_id` is null on the last page (SPEC §17.3). */
 export type DonePage = Schemas["DoneListOut"];
 /** A photo of a drawing or a story of a done task (SPEC §15.3). */

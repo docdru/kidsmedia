@@ -53,6 +53,11 @@
     <string name="player_finishing">Das hier noch zu Ende</string>
     <string name="player_less_than_minute">Weniger als eine Minute</string>
     <string name="player_minutes_left">Noch %1$d Min.</string>
+    <!-- "Allow now" by a grown-up (SPEC §3.6) -->
+    <string name="badge_boost">⚡ Extrazeit bis %1$s</string>
+    <string name="player_boost">⚡ Extrazeit · %1$d Min.</string>
+    <string name="player_boost_less_than_minute">⚡ Extrazeit · weniger als eine Minute</string>
+    <string name="home_boost">⚡ Extrazeit! Noch %1$d Min.</string>
     <string name="parent_dot">Eltern-Einstellungen (2 Sekunden halten)</string>
     <string name="cancel">Abbrechen</string>
     <string name="pin_delete">Ziffer löschen</string>

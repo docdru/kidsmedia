@@ -12,7 +12,7 @@ All times are local, timezone-aware datetimes in the server's TZ.
 """
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
@@ -140,6 +140,47 @@ class Decision:
     gem_cost: int | None = None
     # §16.3 `paid_today`: an active gem rule covers the file, and every one of them is paid.
     gems_paid: bool = False
+    # §3.6: a boost covers the file's group until this time (None = no boost for it).
+    boost_until: datetime | None = None
+
+
+@dataclass(frozen=True)
+class Boost:
+    """§3.6 "Allow now": every rule is lifted for these groups until `ends_at`."""
+
+    ends_at: datetime
+    all_groups: bool = True
+    group_ids: frozenset[int] = frozenset()
+
+    def covers(self, group_id: int, now: datetime) -> bool:
+        return now < self.ends_at and (self.all_groups or group_id in self.group_ids)
+
+
+def with_boost(decision: Decision, boost: Boost | None, group_id: int, now: datetime) -> Decision:
+    """§3.6: apply a running boost to a decision from evaluate().
+
+    Inside a boost nothing denies: no block, lockout, limit or gems. Nothing stops
+    playback before the boost ends, so `remaining_seconds` is at least the boost's rest.
+    After it the normal rules apply again, with grace (§3.3a) as at any lockout start.
+    """
+    if boost is None or not boost.covers(group_id, now):
+        return decision
+    left = int(_until(boost.ends_at, now))
+    if decision.allowed:
+        rest = decision.remaining_seconds
+        return replace(
+            decision,
+            remaining_seconds=None if rest is None else max(rest, left),
+            gem_cost=None,  # a file started in a boost doesn't spend gems
+            boost_until=boost.ends_at,
+        )
+    return Decision(
+        allowed=True,
+        remaining_seconds=left,
+        items_left=decision.items_left,
+        minutes_left=decision.minutes_left,
+        boost_until=boost.ends_at,
+    )
 
 
 def counted_items(rule: Rule, usage: Usage) -> dict[int, int]:

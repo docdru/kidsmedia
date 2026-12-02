@@ -29,7 +29,14 @@ import kotlinx.serialization.json.JsonPrimitive
 /** Why playback can't start or had to stop: a server reason code plus params (SPEC §3.2). */
 data class Block(val reason: String, val params: Params = emptyMap())
 
-data class NowPlaying(val group: LibraryGroup, val item: LibraryItem, val remainingSeconds: Long?, val grace: Boolean)
+data class NowPlaying(
+    val group: LibraryGroup,
+    val item: LibraryItem,
+    val remainingSeconds: Long?,
+    val grace: Boolean,
+    // A grown-up's "allow now" covers this file (SPEC §3.6): the pill shows extra time.
+    val boosted: Boolean = false
+)
 
 /** Provided by [PlaybackService]: a player configured for audio or video buffering. */
 interface PlayerHost {
@@ -81,6 +88,9 @@ class PlaybackController(
     private var sessionStartedAt: OffsetDateTime? = null
     private var graceUsed = false
     private var graceRuleIds: Set<Int> = emptySet()
+
+    // The last answer said a boost covers the file (SPEC §3.6).
+    private var boosted = false
 
     private val listener =
         object : Player.Listener {
@@ -150,6 +160,7 @@ class PlaybackController(
         sessionId = answer.playSessionId
         sessionStartedAt = store?.now() ?: OffsetDateTime.now()
         guard.reset(answer.remainingSeconds, answer.grace.active)
+        boosted = answer.boostUntil != null
         lastBeatAt = clock()
         p.setMediaItems(group.items.drop(index).map { mediaItem(group, it) }, 0, answer.positionMs)
         p.prepare()
@@ -280,6 +291,7 @@ class PlaybackController(
         sessionId = answer.playSessionId
         sessionStartedAt = store?.now() ?: OffsetDateTime.now()
         guard.reset(answer.remainingSeconds, answer.grace.active)
+        boosted = answer.boostUntil != null
         lastBeatAt = clock()
         return answer.positionMs
     }
@@ -318,6 +330,7 @@ class PlaybackController(
                 _block.value = Block(answer.reason ?: "not_allowed", answer.params)
             } else {
                 guard.update(answer.remainingSeconds, answer.grace.active)
+                boosted = answer.boostUntil != null
                 if (force && !p.isPlaying && _block.value == null) p.play()
             }
         } catch (e: ApiException) {
@@ -381,6 +394,7 @@ class PlaybackController(
         }
         sessionId = answer.playSessionId
         guard.reset(answer.remainingSeconds, answer.grace.active)
+        boosted = answer.boostUntil != null
     }
 
     private fun preparePlayer(group: LibraryGroup): Player? {
@@ -443,6 +457,7 @@ class PlaybackController(
         sessionId = "offline-${UUID.randomUUID()}"
         sessionStartedAt = store?.now() ?: OffsetDateTime.now()
         guard.reset(decision.remainingSeconds?.toInt(), false)
+        boosted = decision.boostUntil != null
         lastBeatAt = clock()
     }
 
@@ -458,6 +473,7 @@ class PlaybackController(
         val itemLeft = (current.durationS - p.currentPosition / 1000.0).coerceAtLeast(0.0)
         when {
             decision.allowed -> {
+                boosted = decision.boostUntil != null
                 if (!guard.graceActive) guard.update(decision.remainingSeconds?.toInt(), false)
                 if (force && !p.isPlaying && _block.value == null) p.play()
             }
@@ -546,7 +562,7 @@ class PlaybackController(
             if (g == null || i == null || sessionId == null) {
                 null
             } else {
-                NowPlaying(g, i, guard.remainingSeconds(), guard.graceActive)
+                NowPlaying(g, i, guard.remainingSeconds(), guard.graceActive, boosted && !guard.graceActive)
             }
     }
 

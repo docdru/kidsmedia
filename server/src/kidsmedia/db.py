@@ -175,7 +175,25 @@ plays = Table(
     Column("seconds", Float, nullable=False, server_default="0"),
     Column("started_at", DateTime, nullable=False),
     Column("last_at", DateTime, nullable=False),
+    # §3.6: started while a boost covered its group. Such a file doesn't use up an item
+    # or gems; once it is allowed as a normal start it counts and the flag goes to 0.
+    Column("boosted", Boolean, nullable=False, server_default="0"),
     UniqueConstraint("profile_id", "media_id", "day"),
+)
+
+# §3.6 "Allow now": the parent lifts every rule for some groups until `ends_at`.
+# At most one boost per profile is running (a new one ends the old one).
+boosts = Table(
+    "boosts",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("profile_id", Integer, ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False),
+    Column("all_groups", Boolean, nullable=False),
+    Column("group_ids", JSON, nullable=False),  # [] when all_groups
+    Column("minutes", Integer, nullable=False),
+    Column("created_at", DateTime, nullable=False),
+    Column("ends_at", DateTime, nullable=False),  # set to now by "stop"
+    Index("ix_boosts_profile_ends", "profile_id", "ends_at"),
 )
 
 play_sessions = Table(

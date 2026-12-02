@@ -57,6 +57,11 @@
     <string name="player_finishing">Finishing this one</string>
     <string name="player_less_than_minute">Less than a minute left</string>
     <string name="player_minutes_left">%1$d min left</string>
+    <!-- "Allow now" by a grown-up (SPEC §3.6) -->
+    <string name="badge_boost">⚡ Extra time until %1$s</string>
+    <string name="player_boost">⚡ Extra time · %1$d min</string>
+    <string name="player_boost_less_than_minute">⚡ Extra time · less than a minute</string>
+    <string name="home_boost">⚡ Extra time! Still %1$d min</string>
     <!-- Parent gate (SPEC §4.3, §8.5) -->
     <string name="parent_dot">Parent settings (hold for 2 seconds)</string>
     <string name="cancel">Cancel</string>

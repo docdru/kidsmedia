@@ -20,6 +20,7 @@ from kidsmedia.routes import (
     activities_admin,
     admin_auth,
     app_update,
+    boost_admin,
     device_api,
     devices,
     gems_admin,
@@ -116,6 +117,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         rewards,
         rewards_admin,
         gems_admin,
+        boost_admin,
         logs,
         speech_routes,
     ):

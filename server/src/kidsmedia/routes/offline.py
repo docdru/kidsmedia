@@ -15,7 +15,14 @@ from kidsmedia.deps import Device, get_clock, get_conn, get_settings, require_de
 from kidsmedia.errors import ApiError
 from kidsmedia.gems import book_gem_spends, uses_gems
 from kidsmedia.routes.play import _ensure_play_row, _store_position
-from kidsmedia.usage import Evaluator, day_of, load_rules, load_usage, local_now
+from kidsmedia.usage import (
+    Evaluator,
+    day_of,
+    load_rules,
+    load_usage,
+    local_now,
+    running_boost,
+)
 
 router = APIRouter(prefix="/api", tags=["device: offline"])
 
@@ -59,6 +66,14 @@ class SnapshotUsage(BaseModel):
     gems_paid: dict[int, list[int]]
 
 
+class SnapshotBoost(BaseModel):
+    """§3.6: the running boost; the app lifts the rules for its groups until ends_at."""
+
+    ends_at: datetime
+    all_groups: bool
+    group_ids: list[int]
+
+
 class Snapshot(BaseModel):
     """Everything the app needs to run the rules engine itself (SPEC §3) while offline."""
 
@@ -67,6 +82,7 @@ class Snapshot(BaseModel):
     group_ids: list[int]
     rules: list[SnapshotRule]
     usage: SnapshotUsage
+    boost: SnapshotBoost | None = None
 
 
 def _fmt(seconds: int) -> str:
@@ -104,7 +120,13 @@ def snapshot(
         for r in load_rules(conn, device.profile_id)
         if r.enabled
     ]
+    boost = running_boost(conn, device.profile_id, now)
     return Snapshot(
+        boost=None
+        if boost is None
+        else SnapshotBoost(
+            ends_at=boost.ends_at, all_groups=boost.all_groups, group_ids=sorted(boost.group_ids)
+        ),
         server_time=now,
         time_zone=settings.tz,
         group_ids=list(conn.execute(select(groups.c.id).order_by(groups.c.id)).scalars()),
@@ -196,8 +218,12 @@ def play_batch(
             continue
         g = conn.execute(select(groups).where(groups.c.id == m.group_id)).one()
         started = min(ev.started_at, now)  # a wrong tablet clock can't book the future
-        day = day_of(started.astimezone(settings.zone))
-        _ensure_play_row(conn, device, m, day, started)
+        started_local = started.astimezone(settings.zone)
+        day = day_of(started_local)
+        # §3.6: a listen that began in a boost for its group is free, as online.
+        boost = running_boost(conn, device.profile_id, started_local)
+        boosted = boost is not None and boost.covers(g.id, started_local)
+        _ensure_play_row(conn, device, m, day, started, boosted=boosted)
         row = conn.execute(
             select(plays.c.id, plays.c.seconds).where(
                 plays.c.profile_id == device.profile_id,

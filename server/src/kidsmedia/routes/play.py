@@ -43,6 +43,8 @@ class StartOut(BaseModel):
     params: dict[str, str | int | None] = Field(default_factory=dict)
     remaining_seconds: int | None = None
     grace: Grace = Field(default_factory=Grace)
+    # §3.6: a boost covers this file's group until then ("Extra time" pill); null = none.
+    boost_until: datetime | None = None
     play_session_id: str | None = None
     position_ms: int = 0
     stream_url: str | None = None
@@ -61,6 +63,7 @@ class HeartbeatOut(BaseModel):
     params: dict[str, str | int | None] = Field(default_factory=dict)
     remaining_seconds: int | None = None
     grace: Grace = Field(default_factory=Grace)
+    boost_until: datetime | None = None  # §3.6, as in StartOut
 
 
 def _media_and_group(conn: Connection, media_id: int) -> tuple[Row[Any], Row[Any]]:
@@ -72,23 +75,41 @@ def _media_and_group(conn: Connection, media_id: int) -> tuple[Row[Any], Row[Any
 
 
 def _ensure_play_row(
-    conn: Connection, device: Device, m: Row[Any], day: str, now: datetime
+    conn: Connection,
+    device: Device,
+    m: Row[Any],
+    day: str,
+    now: datetime,
+    *,
+    boosted: bool = False,
 ) -> None:
-    """The first start of a file on a day counts as one item (§3.3); replays don't."""
-    conn.execute(
-        sqlite_insert(plays)
-        .values(
-            profile_id=device.profile_id,
-            media_id=m.id,
-            group_id=m.group_id,
-            title=m.title,
-            day=day,
-            seconds=0.0,
-            started_at=to_db(now),
-            last_at=to_db(now),
-        )
-        .on_conflict_do_nothing(index_elements=["profile_id", "media_id", "day"])
+    """The first start of a file on a day counts as one item (§3.3); replays don't.
+
+    boosted: started while a boost covers the group (§3.6), so it uses up no item and no
+    gems. A normal start of a file whose row is boosted makes it count from now on.
+    """
+    stmt = sqlite_insert(plays).values(
+        profile_id=device.profile_id,
+        media_id=m.id,
+        group_id=m.group_id,
+        title=m.title,
+        day=day,
+        seconds=0.0,
+        started_at=to_db(now),
+        last_at=to_db(now),
+        boosted=boosted,
     )
+    keys = ["profile_id", "media_id", "day"]
+    if boosted:
+        conn.execute(stmt.on_conflict_do_nothing(index_elements=keys))
+    else:
+        conn.execute(
+            stmt.on_conflict_do_update(
+                index_elements=keys,
+                set_={"boosted": False},
+                where=plays.c.boosted.is_(True),
+            )
+        )
 
 
 def _store_position(
@@ -139,7 +160,7 @@ def start(
     if not decision.allowed:
         return StartOut(allowed=False, reason=decision.reason, params=dict(decision.params))
 
-    _ensure_play_row(conn, device, m, ev.day, now)
+    _ensure_play_row(conn, device, m, ev.day, now, boosted=ev.boosted(g.id))
     # Starting another file ends any running grace for this child (§3.3a).
     conn.execute(
         update(graces)
@@ -181,6 +202,7 @@ def start(
     return StartOut(
         allowed=True,
         remaining_seconds=decision.remaining_seconds,
+        boost_until=decision.boost_until,
         play_session_id=session_id,
         position_ms=position,
         stream_url=f"/api/media/{m.id}/stream",
@@ -232,8 +254,10 @@ def heartbeat(
 
     # The session's play row is missing only after "reset today" (or a restore): then
     # the file counts again if it may still be started.
+    # The same goes for a file started in a boost (§3.6) once the boost is over and the
+    # rules let it start: from then on it counts.
     if m.id not in ev.usage.started and ev.decide(g.id, m.id).allowed:
-        _ensure_play_row(conn, device, m, day, now)
+        _ensure_play_row(conn, device, m, day, now, boosted=ev.boosted(g.id))
     if delta > 0:
         row = conn.execute(
             select(plays.c.id, plays.c.seconds).where(
@@ -270,7 +294,10 @@ def heartbeat(
     grace = _update_grace(conn, device, m, body.position_ms, clock)
     if decision.allowed:
         return HeartbeatOut(
-            allowed=True, remaining_seconds=decision.remaining_seconds, grace=_grace_out(grace)
+            allowed=True,
+            remaining_seconds=decision.remaining_seconds,
+            grace=_grace_out(grace),
+            boost_until=decision.boost_until,
         )
     if grace is not None:
         grace = _extend_grace(conn, grace, m, decision, body.position_ms, clock)

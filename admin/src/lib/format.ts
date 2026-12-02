@@ -76,6 +76,11 @@ export function statusText(status: Status, t: Translate): string {
     }
   }
   const bits: string[] = [];
+  // §3.6: a boost ("allow now") lifts the rules for this group until then.
+  if (status.boost_until != null) {
+    const until = new Date(status.boost_until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return t("status.boosted", { until });
+  }
   if (status.items_left != null) bits.push(t("status.items_left", { count: status.items_left }));
   if (status.minutes_left != null) bits.push(t("status.minutes_left", { count: status.minutes_left }));
   if (status.gem_cost != null) bits.push(t("status.gem_cost", { count: status.gem_cost }));

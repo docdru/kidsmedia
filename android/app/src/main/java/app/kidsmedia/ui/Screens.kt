@@ -86,6 +86,7 @@ import app.kidsmedia.data.ThumbRef
 import app.kidsmedia.playback.Block
 import app.kidsmedia.playback.NowPlaying
 import coil3.compose.AsyncImage
+import java.time.OffsetDateTime
 import kotlinx.coroutines.delay
 
 val Ink = Color(0xFF1B2440)
@@ -170,12 +171,15 @@ fun HomeScreen(
     onRewards: () -> Unit = {},
     // The gem balance while gems are used (SPEC §16.4), null = not shown.
     gems: Int? = null,
-    onGems: () -> Unit = {}
+    onGems: () -> Unit = {},
+    // A grown-up's "allow now" runs until then (SPEC §3.6), null = none.
+    boostEndsAt: String? = null
 ) {
     val context = LocalContext.current
     Column(Modifier.fillMaxSize().background(Ground).padding(horizontal = 40.dp, vertical = 32.dp)) {
         HomeHeader(stars, onRewards, gems, onGems)
         if (offline) OfflineBanner()
+        boostEndsAt?.let { BoostBanner(it) }
         Spacer(Modifier.height(24.dp))
         val world = activities?.takeIf { it.world != null }
         if (groups.isEmpty() && world == null) {
@@ -293,6 +297,34 @@ fun OfflineBanner() {
         modifier = Modifier.padding(
             top = 8.dp
         ).clip(RoundedCornerShape(12.dp)).background(Color(0xFF8A5300)).padding(12.dp)
+    )
+}
+
+/**
+ * "⚡ Extra time! Still 24 min" while a grown-up's "allow now" runs (SPEC §3.6). Counts down
+ * on its own and disappears at the end; the library refresh then brings the normal badges.
+ */
+@Composable
+fun BoostBanner(endsAt: String) {
+    val end = remember(endsAt) { runCatching { OffsetDateTime.parse(endsAt).toInstant().toEpochMilli() }.getOrNull() }
+        ?: return
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(end) {
+        while (now < end) {
+            delay(1_000)
+            now = System.currentTimeMillis()
+        }
+    }
+    val left = end - now
+    if (left <= 0) return
+    Text(
+        stringResource(R.string.home_boost, ((left + 59_999) / 60_000).toInt()),
+        color = Color(0xFF6B4300),
+        fontSize = 22.sp,
+        fontWeight = FontWeight.Black,
+        modifier = Modifier.padding(
+            top = 12.dp
+        ).clip(RoundedCornerShape(16.dp)).background(Color(0xFFFFF1D6)).padding(horizontal = 18.dp, vertical = 10.dp)
     )
 }
 
@@ -461,7 +493,7 @@ fun PlayerScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 gems?.let { GemCounter(it, Modifier.padding(end = 20.dp)) }
-                remainingText(context, now.remainingSeconds, now.grace)?.let { RemainingPill(it) }
+                remainingText(context, now.remainingSeconds, now.grace, now.boosted)?.let { RemainingPill(it) }
             }
         }
         return
@@ -475,7 +507,7 @@ fun PlayerScreen(
             BackButton(onBack)
             Spacer(Modifier.weight(1f))
             gems?.let { GemCounter(it, Modifier.padding(end = 20.dp)) }
-            remainingText(context, now.remainingSeconds, now.grace)?.let { RemainingPill(it) }
+            remainingText(context, now.remainingSeconds, now.grace, now.boosted)?.let { RemainingPill(it) }
         }
         Row(
             Modifier.fillMaxSize(),
@@ -705,7 +737,7 @@ fun MiniPlayer(base: String, now: NowPlaying, playing: Boolean, onOpen: () -> Un
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    remainingText(context, now.remainingSeconds, now.grace) ?: now.group.name,
+                    remainingText(context, now.remainingSeconds, now.grace, now.boosted) ?: now.group.name,
                     color = Color(0xFFC2CAE0),
                     maxLines = 1
                 )
