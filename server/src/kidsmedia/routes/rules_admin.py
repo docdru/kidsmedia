@@ -5,7 +5,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field, field_validator, model_validator
-from sqlalchemy import Connection, delete, func, insert, select, update
+from sqlalchemy import Connection, case, delete, func, insert, select, update
 
 from kidsmedia.clock import Clock, from_db, to_db
 from kidsmedia.config import Settings
@@ -354,7 +354,8 @@ def usage_history(
         for r in conn.execute(
             select(
                 plays.c.day,
-                func.count().label("items"),
+                # §3.6: a file started in a boost uses up no item, as in the Today tiles.
+                func.sum(case((plays.c.boosted.is_(False), 1), else_=0)).label("items"),
                 func.coalesce(func.sum(plays.c.seconds), 0.0).label("seconds"),
             )
             .where(plays.c.profile_id == PROFILE_ID, plays.c.day >= first)
@@ -365,7 +366,7 @@ def usage_history(
     for i in range(days - 1, -1, -1):
         d = (today - timedelta(days=i)).isoformat()
         items, seconds = totals.get(d, (0, 0.0))
-        out.append(HistoryDay(day=d, items=items, seconds=float(seconds)))
+        out.append(HistoryDay(day=d, items=int(items or 0), seconds=float(seconds)))
     return out
 
 

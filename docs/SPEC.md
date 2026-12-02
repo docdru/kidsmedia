@@ -197,12 +197,12 @@ A parent can let the child play **now**, whatever the rules say: at bedtime as a
 - **Engine:** `with_boost(decision, boost, group, now)` is applied after `evaluate()` (§3.2). Inside a boost every decision is `allowed`, with `remaining_seconds` at least the time to the boost's end (never shorter, so nothing stops playback earlier; `null` stays `null`) and `boost_until`. The same applies at all three enforcement points (start, heartbeat, stream) and in the library, the preview and the offline snapshot. The tablet's engine port does the same (`RulesEngine.withBoost`).
 - **Counting:**
   - A file **started** while a boost covers its group gets `plays.boosted = 1`. It uses up **no item** and **no gems**: it is not a started file for §3.3 or §16.2. After the boost it is a new file again: to go on, it must be allowed as a new start; it then counts and the flag goes to 0. So an extra story doesn't stay free to replay for the rest of the day.
-  - A file started before the boost keeps counting as usual.
+  - A file that already counts (it used up an item or paid gems today) keeps counting as usual. One that was only tapped before the boost (under `count_after_seconds`, nothing paid) and is started again in it becomes boosted too.
   - **Minutes count** during a boost like at any other time (as during grace), so the day's minutes and the history stay true.
-  - Offline plays (§5.3a) whose `started_at` lies in a boost for their group are booked as boosted.
+  - Offline plays (§5.3a) whose `started_at` lies in a boost for their group are booked as boosted. The tablet's offline engine does the same with the snapshot's boost (`starts_at` to `ends_at`): such plays and a session started in it add minutes but are no started files, so they use up no item and spend no gems.
 - **When it ends:** the normal rules apply again on the next heartbeat. A lockout or minute limit can grant grace (§3.3a) as at any lockout start; `block`, item limits and gems never do.
 - **Tablet:** Home shows "⚡ Extra time! Still 24 min" (it counts down and disappears at the end), covered tiles say "⚡ Extra time until 15:10", and the player's pill reads "⚡ Extra time · 24 min" while the boost lets the file play. The library is refreshed every minute, so a boost reaches the tablet within a minute.
-- **Admin:** "⚡ Allow now" in the header of every page: a duration (15, 30, 60 min or any number up to 240) and the groups (default: everything). While it runs, the header shows "Allowed · 24 min left" with "Change" and "Stop". The "Right now" panel shows covered groups as "⚡ Allowed until 15:10", and the play log marks boosted files "⚡ extra time" (they don't count in "files used").
+- **Admin:** "⚡ Allow now" in the header of every page: a duration (15, 30, 60 min or any number up to 240) and the groups (default: everything). While it runs, the header shows "Allowed · 24 min left" with "Change" and "Stop". The "Right now" panel shows covered groups as "⚡ Allowed until 15:10", and the play log marks boosted files "⚡ extra time" (they don't count in "files used", in the Today tiles or in the history).
 
 ---
 
@@ -349,7 +349,7 @@ All JSON. Device endpoints need `Authorization: Bearer <device token>`. Admin en
 - Switching a group from `true` to `false` deletes its stored positions.
 
 ### 5.3a Offline (M7)
-- `GET /api/offline/snapshot` → `{server_time, time_zone, group_ids, rules[], usage{day, started{media_id: group_id}, seconds{group_id: s}, extra_items{rule_id}, extra_minutes{rule_id}}, boost{ends_at, all_groups, group_ids} | null}` (boost: §3.6). Only enabled rules of the device's profile. The app runs the same rules engine (§3) on it while offline.
+- `GET /api/offline/snapshot` → `{server_time, time_zone, group_ids, rules[], usage{day, started{media_id: group_id}, seconds{group_id: s}, extra_items{rule_id}, extra_minutes{rule_id}}, boost{starts_at, ends_at, all_groups, group_ids} | null}` (boost: §3.6). Only enabled rules of the device's profile. The app runs the same rules engine (§3) on it while offline.
 - `GET /api/media/{id}/download` → the whole file for the offline copy, only for items marked offline (403 `not_offline`). Downloading is not playing, so no rule check; plays count when they happen.
 - `POST /api/play/batch {events:[{event_id, media_id, started_at (with offset), seconds, position_ms}]}` → `{accepted, duplicates, unknown_media}`. Each `event_id` is booked once. The day comes from `started_at` in the server's TZ; a `started_at` in the future is pulled back to now; one event books at most 6 h. Offline plays count towards item and minute limits like online ones.
 - The library marks `offline` on groups and items and gives each item's `size`. Admin: `PATCH /api/admin/groups/{id} {offline}` and `PATCH /api/admin/media/{id} {offline}`.

@@ -22,6 +22,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -119,7 +120,19 @@ class OfflineStore(
         // snapshot, so with a snapshot there is a library; without lengths, no budget.
         val durations = cachedLibrary()?.groups?.flatMap { g -> g.items.map { it.id to it.durationS } }?.toMap()
         val rules = rulesOf(snap.rules)
-        val merged = mergeUsage(snap.usage, pendingEvents(), day, zone, mediaId, groupId, sessionSeconds)
+        val boost = boostOf(snap, zone)
+        val merged =
+            mergeUsage(
+                snap.usage,
+                pendingEvents(),
+                day,
+                zone,
+                mediaId,
+                groupId,
+                sessionSeconds,
+                boost,
+                sessionStartedAt?.atZoneSameInstant(zone)
+            )
         // Gems are spent when a file counts, before the evaluation that sees it (§16.2).
         val spends = noteGemSpends(snap, rules, merged, day)
         val usage =
@@ -139,7 +152,7 @@ class OfflineStore(
             limitsDay = limitsDay
         )
         // A grown-up's "allow now" lifts the rules offline too, until it ends (§3.6).
-        return RulesEngine.withBoost(decision, boostOf(snap, zone), groupId, now)
+        return RulesEngine.withBoost(decision, boost, groupId, now)
     }
 
     /** Remember the gems spent by plays that count now and didn't before; returns all spends known. */
@@ -261,7 +274,10 @@ class OfflineStore(
         fun boostOf(snap: Snapshot, zone: ZoneId): BoostWindow? {
             val b = snap.boost ?: return null
             val ends = runCatching { OffsetDateTime.parse(b.endsAt).atZoneSameInstant(zone) }.getOrNull() ?: return null
-            return BoostWindow(ends, b.allGroups, b.groupIds.toSet())
+            val starts = b.startsAt?.let {
+                runCatching { OffsetDateTime.parse(it).atZoneSameInstant(zone) }.getOrNull()
+            }
+            return BoostWindow(ends, b.allGroups, b.groupIds.toSet(), starts)
         }
 
         /** Snapshot balance minus the gems spent offline since; a spend never goes below 0 (§16.1). */
@@ -299,6 +315,10 @@ class OfflineStore(
         /**
          * Today's usage = the server's snapshot (if it is from today) + queued offline plays
          * of today + the session that is running now (not yet queued).
+         *
+         * A play that began in the snapshot's [boost] for its group is free (§3.6), like the
+         * server's boosted rows: its time counts, but it isn't a started file, so it uses up
+         * no item and spends no gems. [sessionStartedAt]: when the running session started.
          */
         fun mergeUsage(
             snap: SnapshotUsage,
@@ -307,23 +327,25 @@ class OfflineStore(
             zone: ZoneId,
             mediaId: Int?,
             groupId: Int,
-            sessionSeconds: Double
+            sessionSeconds: Double,
+            boost: BoostWindow? = null,
+            sessionStartedAt: ZonedDateTime? = null
         ): Usage {
             val fromToday = snap.day == today.toString()
             val started = if (fromToday) snap.started.toMutableMap() else mutableMapOf()
             val seconds = if (fromToday) snap.seconds.toMutableMap() else mutableMapOf()
             val played = if (fromToday) snap.played.toMutableMap() else mutableMapOf()
             for (e in events) {
-                val day = runCatching {
-                    OffsetDateTime.parse(e.startedAt).atZoneSameInstant(zone).toLocalDate()
-                }.getOrNull()
-                if (day != today) continue
-                started[e.mediaId] = e.groupId
+                val parsed = runCatching { OffsetDateTime.parse(e.startedAt) }.getOrNull() ?: continue
+                val at = parsed.atZoneSameInstant(zone)
+                if (at.toLocalDate() != today) continue
+                if (boost?.freeStart(e.groupId, at) != true) started[e.mediaId] = e.groupId
                 played[e.mediaId] = (played[e.mediaId] ?: 0.0) + e.seconds
                 seconds[e.groupId] = (seconds[e.groupId] ?: 0.0) + e.seconds
             }
             if (sessionSeconds > 0 && mediaId != null) {
-                started[mediaId] = groupId
+                val free = sessionStartedAt != null && boost?.freeStart(groupId, sessionStartedAt) == true
+                if (!free) started[mediaId] = groupId
                 played[mediaId] = (played[mediaId] ?: 0.0) + sessionSeconds
                 seconds[groupId] = (seconds[groupId] ?: 0.0) + sessionSeconds
             }

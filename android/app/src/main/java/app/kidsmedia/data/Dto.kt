@@ -99,6 +99,8 @@ data class Library(
 @Serializable
 data class Boost(
     @SerialName("ends_at") val endsAt: String,
+    /** When the grown-up started it; only in the offline snapshot (plays from then on are free). */
+    @SerialName("starts_at") val startsAt: String? = null,
     @SerialName("all_groups") val allGroups: Boolean = true,
     @SerialName("group_ids") val groupIds: List<Int> = emptyList()
 )

@@ -69,6 +69,7 @@ class SnapshotUsage(BaseModel):
 class SnapshotBoost(BaseModel):
     """§3.6: the running boost; the app lifts the rules for its groups until ends_at."""
 
+    starts_at: datetime
     ends_at: datetime
     all_groups: bool
     group_ids: list[int]
@@ -125,7 +126,10 @@ def snapshot(
         boost=None
         if boost is None
         else SnapshotBoost(
-            ends_at=boost.ends_at, all_groups=boost.all_groups, group_ids=sorted(boost.group_ids)
+            starts_at=boost.starts_at or now,
+            ends_at=boost.ends_at,
+            all_groups=boost.all_groups,
+            group_ids=sorted(boost.group_ids),
         ),
         server_time=now,
         time_zone=settings.tz,

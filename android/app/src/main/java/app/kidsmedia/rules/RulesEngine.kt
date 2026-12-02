@@ -102,8 +102,18 @@ data class Decision(
 )
 
 /** §3.6 "Allow now": every rule is lifted for these groups until [endsAt]. */
-data class BoostWindow(val endsAt: ZonedDateTime, val allGroups: Boolean = true, val groupIds: Set<Int> = emptySet()) {
+data class BoostWindow(
+    val endsAt: ZonedDateTime,
+    val allGroups: Boolean = true,
+    val groupIds: Set<Int> = emptySet(),
+    // When the grown-up started it (offline bookkeeping); null = unknown, from the beginning.
+    val startsAt: ZonedDateTime? = null
+) {
     fun covers(groupId: Int, now: ZonedDateTime): Boolean = now.isBefore(endsAt) && (allGroups || groupId in groupIds)
+
+    /** A play of [groupId] that started at [startedAt] began in this boost: it is free (§3.6). */
+    fun freeStart(groupId: Int, startedAt: ZonedDateTime): Boolean =
+        startsAt?.let { !startedAt.isBefore(it) } != false && covers(groupId, startedAt)
 }
 
 object RulesEngine {

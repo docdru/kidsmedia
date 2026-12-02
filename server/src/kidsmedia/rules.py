@@ -151,6 +151,7 @@ class Boost:
     ends_at: datetime
     all_groups: bool = True
     group_ids: frozenset[int] = frozenset()
+    starts_at: datetime | None = None  # when the parent started it (offline bookkeeping)
 
     def covers(self, group_id: int, now: datetime) -> bool:
         return now < self.ends_at and (self.all_groups or group_id in self.group_ids)

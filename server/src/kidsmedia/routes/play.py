@@ -82,11 +82,14 @@ def _ensure_play_row(
     now: datetime,
     *,
     boosted: bool = False,
+    claim: bool = False,
 ) -> None:
     """The first start of a file on a day counts as one item (§3.3); replays don't.
 
     boosted: started while a boost covers the group (§3.6), so it uses up no item and no
     gems. A normal start of a file whose row is boosted makes it count from now on.
+    claim: with boosted, an existing row that doesn't count for anything yet (only tapped,
+    under count_after_seconds, nothing paid) becomes boosted too.
     """
     stmt = sqlite_insert(plays).values(
         profile_id=device.profile_id,
@@ -100,7 +103,14 @@ def _ensure_play_row(
         boosted=boosted,
     )
     keys = ["profile_id", "media_id", "day"]
-    if boosted:
+    if boosted and claim:
+        # Tapped earlier today but not counting yet: started in the boost after all.
+        conn.execute(
+            stmt.on_conflict_do_update(
+                index_elements=keys, set_={"boosted": True}, where=plays.c.boosted.is_(False)
+            )
+        )
+    elif boosted:
         conn.execute(stmt.on_conflict_do_nothing(index_elements=keys))
     else:
         conn.execute(
@@ -144,6 +154,24 @@ def _grace_out(row: Row[Any] | None) -> Grace:
     )
 
 
+def _counts_already(ev: Evaluator, group_id: int, media_id: int) -> bool:
+    """§3.6: the file already uses up an item or has paid gems today, so a start in a
+    boost must not turn it into a free (boosted) file."""
+    if media_id not in ev.usage.started:
+        return False
+    if any(media_id in files for files in ev.usage.gems_paid.values()):
+        return True
+    played = ev.usage.played.get(media_id, 0.0)
+    return any(
+        played >= r.count_after_seconds
+        for r in ev.rules
+        if r.covers(group_id)
+        and r.mode != "block"
+        and ev.weekday in r.days
+        and (r.max_items is not None or r.gem_cost is not None)
+    )
+
+
 @router.post("/start", response_model=StartOut)
 def start(
     body: StartIn,
@@ -160,7 +188,16 @@ def start(
     if not decision.allowed:
         return StartOut(allowed=False, reason=decision.reason, params=dict(decision.params))
 
-    _ensure_play_row(conn, device, m, ev.day, now, boosted=ev.boosted(g.id))
+    boosted = ev.boosted(g.id)
+    _ensure_play_row(
+        conn,
+        device,
+        m,
+        ev.day,
+        now,
+        boosted=boosted,
+        claim=boosted and not _counts_already(ev, g.id, m.id),
+    )
     # Starting another file ends any running grace for this child (§3.3a).
     conn.execute(
         update(graces)

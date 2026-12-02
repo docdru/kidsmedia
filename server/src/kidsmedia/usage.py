@@ -148,6 +148,7 @@ def load_usage(conn: Connection, profile_id: int, day: str) -> Usage:
 def boost_from_row(row: Row[Any], zone: tzinfo) -> Boost:
     return Boost(
         ends_at=from_db(row.ends_at).astimezone(zone),
+        starts_at=from_db(row.created_at).astimezone(zone),
         all_groups=row.all_groups,
         group_ids=frozenset(int(i) for i in row.group_ids or ()),
     )

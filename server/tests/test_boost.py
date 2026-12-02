@@ -184,6 +184,46 @@ def test_a_boosted_file_counts_once_started_normally(
     assert admin.get("/api/admin/usage").json()["groups"][0]["items"] == 1
 
 
+def test_a_file_tapped_before_the_boost_is_free_in_it(
+    admin: TestClient, tablet: Tablet, settings: Settings, audio_file: Path, clock: FixedClock
+) -> None:
+    """§3.6: a file only tapped before the boost (under count_after_seconds) and then played
+    in it uses up no item; one that already counted keeps counting."""
+    stories = group(admin, "audiobook", "Stories")
+    s1, s2 = (add_media(settings, audio_file, stories, 1200, n) for n in ("s1", "s2"))
+    rule(admin, max_items=1, count_after_seconds=10)
+    assert tablet.start(s1)["allowed"]
+    tablet.play(s1, 5)  # a tap: doesn't count yet
+    assert tablet.start(s2)["allowed"]
+    tablet.play(s2, 60)  # today's story
+    assert boosted_rows(settings) == {s1: False, s2: False}
+
+    boost(admin, 20)
+    assert tablet.start(s1)["allowed"]
+    tablet.play(s1, 600, 600_000)
+    assert tablet.start(s2)["allowed"]  # already counted: stays counted
+    assert boosted_rows(settings) == {s1: True, s2: False}
+    usage = admin.get("/api/admin/usage").json()
+    assert usage["groups"][0]["items"] == 1
+    history = admin.get("/api/admin/usage/history?days=1").json()
+    assert history[0]["items"] == 1  # the history agrees with the Today tiles
+
+
+def test_a_boost_spends_no_gems_on_a_file_tapped_before(
+    admin: TestClient, tablet: Tablet, settings: Settings, audio_file: Path
+) -> None:
+    cartoons = group(admin, "video", "Cartoons")
+    v1 = add_media(settings, audio_file, cartoons, 600, "v1")
+    rule(admin, all_groups=False, group_ids=[cartoons], gem_cost=2, count_after_seconds=10)
+    assert admin.post("/api/admin/gems", json={"delta": 2}).status_code == 200
+    assert tablet.start(v1)["allowed"]
+    tablet.play(v1, 5)  # a tap: no gems yet
+    boost(admin, 30)
+    assert tablet.start(v1)["allowed"]
+    assert tablet.play(v1, 60)["allowed"]
+    assert admin.get("/api/admin/gems").json()["balance"] == 2
+
+
 def test_a_boost_spends_no_gems(
     admin: TestClient, tablet: Tablet, settings: Settings, audio_file: Path
 ) -> None:
@@ -256,6 +296,7 @@ def test_offline_snapshot_and_batch_honour_the_boost(
     boost(admin, 30, groups=[stories])
     snap = tablet.c.get("/api/offline/snapshot", headers=tablet.h).json()
     assert snap["boost"]["group_ids"] == [stories] and not snap["boost"]["all_groups"]
+    assert snap["boost"]["starts_at"].startswith("2026-11-07T14:20")  # local, with offset
 
     events = [
         {  # before the boost (14:20): today's story

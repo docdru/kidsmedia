@@ -4458,9 +4458,15 @@
             },
             "title": "Group Ids",
             "type": "array"
+          },
+          "starts_at": {
+            "format": "date-time",
+            "title": "Starts At",
+            "type": "string"
           }
         },
         "required": [
+          "starts_at",
           "ends_at",
           "all_groups",
           "group_ids"
