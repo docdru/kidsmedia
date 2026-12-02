@@ -5,7 +5,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field, field_validator, model_validator
-from sqlalchemy import Connection, delete, func, insert, select, update
+from sqlalchemy import Connection, case, delete, func, insert, select, update
 
 from kidsmedia.clock import Clock, from_db, to_db
 from kidsmedia.config import Settings
@@ -28,7 +28,7 @@ from kidsmedia.deps import (
     require_admin_csrf,
 )
 from kidsmedia.errors import ApiError
-from kidsmedia.rules import Window, evaluate
+from kidsmedia.rules import Window, evaluate, with_boost
 from kidsmedia.usage import (
     Status,
     all_group_ids,
@@ -36,6 +36,7 @@ from kidsmedia.usage import (
     load_rules,
     load_usage,
     local_now,
+    running_boost,
     status_from,
 )
 
@@ -117,6 +118,7 @@ class PlayLogEntry(BaseModel):
     media_id: int | None
     seconds: float
     gems_spent: int = 0  # §16.4: gems this listen cost (all gem rules together)
+    boosted: bool = False  # §3.6: started in a boost; uses up no item
 
 
 class UsageDay(BaseModel):
@@ -274,15 +276,11 @@ def preview(
     rs = load_rules(conn, PROFILE_ID)
     usage = load_usage(conn, PROFILE_ID, day_of(moment))
     gids = all_group_ids(conn)
+    boost = running_boost(conn, PROFILE_ID, moment)  # §3.6
     out = []
     for g in conn.execute(select(groups.c.id, groups.c.name).order_by(groups.c.sort, groups.c.id)):
-        out.append(
-            GroupStatus(
-                group_id=g.id,
-                name=g.name,
-                status=status_from(evaluate(rs, usage, gids, g.id, None, moment)),
-            )
-        )
+        decision = with_boost(evaluate(rs, usage, gids, g.id, None, moment), boost, g.id, moment)
+        out.append(GroupStatus(group_id=g.id, name=g.name, status=status_from(decision)))
     return out
 
 
@@ -320,7 +318,7 @@ def usage_day(
             p.group_id,
             GroupUsage(group_id=p.group_id, name=names.get(p.group_id, "?"), items=0, seconds=0),
         )
-        gu.items += 1
+        gu.items += 0 if p.boosted else 1  # §3.6: a boosted file uses up no item
         gu.seconds += p.seconds
     return UsageDay(
         day=d,
@@ -334,6 +332,7 @@ def usage_day(
                 media_id=p.media_id,
                 seconds=p.seconds,
                 gems_spent=spent.get(p.media_id, 0) if p.media_id is not None else 0,
+                boosted=p.boosted,
             )
             for p in rows
         ],
@@ -355,7 +354,8 @@ def usage_history(
         for r in conn.execute(
             select(
                 plays.c.day,
-                func.count().label("items"),
+                # §3.6: a file started in a boost uses up no item, as in the Today tiles.
+                func.sum(case((plays.c.boosted.is_(False), 1), else_=0)).label("items"),
                 func.coalesce(func.sum(plays.c.seconds), 0.0).label("seconds"),
             )
             .where(plays.c.profile_id == PROFILE_ID, plays.c.day >= first)
@@ -366,7 +366,7 @@ def usage_history(
     for i in range(days - 1, -1, -1):
         d = (today - timedelta(days=i)).isoformat()
         items, seconds = totals.get(d, (0, 0.0))
-        out.append(HistoryDay(day=d, items=items, seconds=float(seconds)))
+        out.append(HistoryDay(day=d, items=int(items or 0), seconds=float(seconds)))
     return out
 
 

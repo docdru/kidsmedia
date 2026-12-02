@@ -12,6 +12,7 @@ import app.kidsmedia.data.SnapshotUsage
 import app.kidsmedia.data.StoryChapter
 import app.kidsmedia.data.StoryTask
 import app.kidsmedia.data.StoryWorld
+import app.kidsmedia.rules.BoostWindow
 import app.kidsmedia.rules.Reason
 import app.kidsmedia.rules.RulesEngine
 import java.time.LocalDate
@@ -235,5 +236,50 @@ class OfflineStoreTest {
         assertEquals(Reason.GEMS, next.reason)
         assertEquals(mapOf("need" to 2, "have" to 1), next.params)
         assertTrue(RulesEngine.evaluate(gemRules, local, setOf(10), 10, 2, now).allowed) // paid today
+    }
+
+    // ---- §3.6: plays that began in a boost are free offline too (like the server's boosted rows) ----
+
+    private val boost =
+        BoostWindow(
+            endsAt = LocalDateTime.of(2026, 11, 7, 15, 0).atZone(berlin),
+            allGroups = false,
+            groupIds = setOf(10),
+            startsAt = LocalDateTime.of(2026, 11, 7, 14, 0).atZone(berlin)
+        )
+
+    @Test
+    fun playsStartedInABoostUseUpNoItemButTheirMinutesCount() {
+        val events =
+            listOf(
+                event(2, 10, "2026-11-07T09:00:00+01:00", 300.0), // before the boost: counts
+                event(3, 10, "2026-11-07T14:10:00+01:00", 600.0), // in it: free
+                event(4, 11, "2026-11-07T14:10:00+01:00", 60.0) // another group: counts
+            )
+        val usage = OfflineStore.mergeUsage(SnapshotUsage("2026-11-07"), events, today, berlin, null, 10, 0.0, boost)
+        assertEquals(mapOf(2 to 10, 4 to 11), usage.started)
+        assertEquals(900.0, usage.seconds[10]!!, 0.001)
+        assertEquals(600.0, usage.played[3]!!, 0.001)
+    }
+
+    @Test
+    fun aSessionStartedInABoostIsFreeAndSpendsNoGems() {
+        val started = LocalDateTime.of(2026, 11, 7, 14, 30).atZone(berlin)
+        val usage =
+            OfflineStore.mergeUsage(
+                SnapshotUsage(
+                    "2026-11-07"
+                ),
+                emptyList(), today, berlin, 7, 10, 60.0, boost, started
+            )
+        assertTrue(usage.started.isEmpty())
+        assertEquals(60.0, usage.seconds[10]!!, 0.001)
+        val gems = OfflineStore.rulesOf(listOf(SnapshotRule(1, days = listOf(5), allGroups = true, gemCost = 2)))
+        assertTrue(OfflineStore.newGemSpends(gems, SnapshotUsage("2026-11-07"), usage, today, emptyList()).isEmpty())
+        // Started before the boost: counts as usual.
+        val before = started.minusHours(1)
+        val counted =
+            OfflineStore.mergeUsage(SnapshotUsage("2026-11-07"), emptyList(), today, berlin, 7, 10, 60.0, boost, before)
+        assertEquals(mapOf(7 to 10), counted.started)
     }
 }

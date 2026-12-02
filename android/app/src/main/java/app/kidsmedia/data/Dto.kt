@@ -49,7 +49,9 @@ data class Status(
     @SerialName("unlocks_at") val unlocksAt: String? = null,
     @SerialName("remaining_seconds") val remainingSeconds: Int? = null,
     /** Gems 💎 a new file of the group needs today, null = none (SPEC §16.3). */
-    @SerialName("gem_cost") val gemCost: Int? = null
+    @SerialName("gem_cost") val gemCost: Int? = null,
+    /** A grown-up's "allow now" covers the group until then, null = none (SPEC §3.6). */
+    @SerialName("boost_until") val boostUntil: String? = null
 )
 
 @Serializable
@@ -88,7 +90,19 @@ data class Library(
     /** This tablet's volume cap in % of the maximum, null = none (set in the admin). */
     @SerialName("max_volume_percent") val maxVolumePercent: Int? = null,
     /** The gem balance (SPEC §16.3). Older servers send none: no gems, nothing shown. */
-    val gems: Gems = Gems()
+    val gems: Gems = Gems(),
+    /** A running "allow now" (SPEC §3.6), null = none. Older servers send none. */
+    val boost: Boost? = null
+)
+
+/** "Allow now" (SPEC §3.6): every rule is lifted for these groups until [endsAt]. */
+@Serializable
+data class Boost(
+    @SerialName("ends_at") val endsAt: String,
+    /** When the grown-up started it; only in the offline snapshot (plays from then on are free). */
+    @SerialName("starts_at") val startsAt: String? = null,
+    @SerialName("all_groups") val allGroups: Boolean = true,
+    @SerialName("group_ids") val groupIds: List<Int> = emptyList()
 )
 
 /** [used]: an enabled gem rule exists, so the tablet shows the balance (SPEC §16.3). */
@@ -118,6 +132,8 @@ data class StartResponse(
     val params: Params = emptyMap(),
     @SerialName("remaining_seconds") val remainingSeconds: Int? = null,
     val grace: Grace = Grace(),
+    /** "Extra time" pill: a boost covers this file until then (SPEC §3.6). */
+    @SerialName("boost_until") val boostUntil: String? = null,
     @SerialName("play_session_id") val playSessionId: String? = null,
     @SerialName("position_ms") val positionMs: Long = 0,
     @SerialName("stream_url") val streamUrl: String? = null
@@ -137,7 +153,8 @@ data class HeartbeatResponse(
     val reason: String? = null,
     val params: Params = emptyMap(),
     @SerialName("remaining_seconds") val remainingSeconds: Int? = null,
-    val grace: Grace = Grace()
+    val grace: Grace = Grace(),
+    @SerialName("boost_until") val boostUntil: String? = null
 )
 
 @Serializable
@@ -206,7 +223,9 @@ data class Snapshot(
     @SerialName("time_zone") val timeZone: String,
     @SerialName("group_ids") val groupIds: List<Int>,
     val rules: List<SnapshotRule>,
-    val usage: SnapshotUsage
+    val usage: SnapshotUsage,
+    /** The boost running when the snapshot was taken (SPEC §3.6), null = none. */
+    val boost: Boost? = null
 )
 
 /** One play while offline, booked by the server once (event_id) after reconnecting. */

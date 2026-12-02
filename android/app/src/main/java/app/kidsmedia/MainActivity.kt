@@ -255,7 +255,8 @@ private fun App(vm: AppViewModel, speaker: Speaker) {
             stars,
             vm::openRewards,
             gems,
-            vm::openGems
+            vm::openGems,
+            library?.boost?.endsAt
         )
     }
     val story = activities

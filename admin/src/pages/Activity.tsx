@@ -87,7 +87,15 @@ export default function Activity() {
             {today.data?.plays.map((p, i) => (
               <tr key={`${p.media_id}-${p.started_at}-${i}`}>
                 <td>{time(p.started_at)}</td>
-                <td className="grow">{p.title}</td>
+                <td className="grow">
+                  {p.title}
+                  {p.boosted && (
+                    <span className="muted" title={t("activity.boostedHelp")}>
+                      {" "}
+                      ⚡ {t("activity.boosted")}
+                    </span>
+                  )}
+                </td>
                 <td>{formatDuration(p.seconds)}</td>
               </tr>
             ))}

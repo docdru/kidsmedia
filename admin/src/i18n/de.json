@@ -449,7 +449,8 @@
     "items_left_other": "Noch {{count}} Dateien",
     "minutes_left_one": "Noch {{count}} Minute",
     "minutes_left_other": "Noch {{count}} Minuten",
-    "unlimited": "Verfügbar"
+    "unlimited": "Verfügbar",
+    "boosted": "⚡ Erlaubt bis {{until}}"
   },
   "devices": {
     "title": "Tablets",
@@ -490,7 +491,9 @@
     "history_one": "Letzter Tag",
     "history_other": "Letzte {{count}} Tage",
     "days_one": "{{count}} Tag",
-    "days_other": "{{count}} Tage"
+    "days_other": "{{count}} Tage",
+    "boosted": "Extrazeit",
+    "boostedHelp": "Während „Jetzt erlauben“ gestartet: zählt nicht zu den Dateien von heute."
   },
   "errors": {
     "upload_too_large": "Die Datei ist größer als {{max_mb}} MB.",
@@ -533,7 +536,8 @@
     "webdav_auth_failed": "Der WebDAV-Server hat die Anmeldung abgelehnt (PACKS_WEBDAV_USER, PACKS_WEBDAV_PASSWORD).",
     "webdav_error": "Der WebDAV-Server hat mit Fehler {{status}} geantwortet.",
     "webdav_bad_listing": "Der WebDAV-Server hat eine Ordnerliste geschickt, die nicht lesbar ist.",
-    "webdav_pack_not_found": "{{name}} ist nicht mehr im WebDAV-Ordner."
+    "webdav_pack_not_found": "{{name}} ist nicht mehr im WebDAV-Ordner.",
+    "group_not_found": "Eine gewählte Gruppe gibt es nicht mehr."
   },
   "pickers": {
     "thumbTitle": "Vorschaubild für „{{title}}“",
@@ -573,5 +577,22 @@
     "versionCode": "Versionscode",
     "upload": "Hochladen",
     "uploading": "Lädt hoch…"
+  },
+  "boost": {
+    "allowNow": "Jetzt erlauben",
+    "title": "Jetzt erlauben",
+    "help": "Hebt für eine Weile alle Regeln auf (Sperrzeiten, gesperrte Tage, Limits, Edelsteine). Jetzt gestartete Dateien zählen nicht zu den Dateien oder Edelsteinen von heute. Minuten zählen weiter. Danach gelten wieder die normalen Regeln, mit Kulanz.",
+    "howLong": "Wie lange",
+    "minutes_one": "{{count}} Min.",
+    "minutes_other": "{{count}} Min.",
+    "other": "Andere:",
+    "what": "Was",
+    "everything": "Alles",
+    "start_one": "{{count}} Minute erlauben",
+    "start_other": "{{count}} Minuten erlauben",
+    "running_one": "Erlaubt · noch {{count}} Min.",
+    "running_other": "Erlaubt · noch {{count}} Min.",
+    "change": "Ändern",
+    "stop": "Beenden"
   }
 }

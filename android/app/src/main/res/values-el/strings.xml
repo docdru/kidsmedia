@@ -53,6 +53,11 @@
     <string name="player_finishing">Αυτό μέχρι το τέλος</string>
     <string name="player_less_than_minute">Λιγότερο από ένα λεπτό</string>
     <string name="player_minutes_left">Ακόμα %1$d λεπ.</string>
+    <!-- "Allow now" by a grown-up (SPEC §3.6) -->
+    <string name="badge_boost">⚡ Έξτρα χρόνος έως %1$s</string>
+    <string name="player_boost">⚡ Έξτρα χρόνος · %1$d λεπ.</string>
+    <string name="player_boost_less_than_minute">⚡ Έξτρα χρόνος · λιγότερο από ένα λεπτό</string>
+    <string name="home_boost">⚡ Έξτρα χρόνος! Ακόμα %1$d λεπ.</string>
     <string name="parent_dot">Ρυθμίσεις γονέων (κράτα πατημένο 2 δευτερόλεπτα)</string>
     <string name="cancel">Ακύρωση</string>
     <string name="pin_delete">Διαγραφή ψηφίου</string>

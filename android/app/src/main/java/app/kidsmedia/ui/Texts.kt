@@ -8,6 +8,8 @@ import app.kidsmedia.data.Status
 import app.kidsmedia.data.int
 import app.kidsmedia.data.string
 import java.time.DayOfWeek
+import java.time.OffsetDateTime
+import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
@@ -80,6 +82,10 @@ fun badgeText(context: Context, status: Status): String {
             null -> context.getString(R.string.reason_generic)
         }
     }
+    // A grown-up's "allow now" (SPEC §3.6): "⚡ Extra time until 15:10".
+    status.boostUntil?.let { until ->
+        hhmm(until)?.let { return context.getString(R.string.badge_boost, it) }
+    }
     // New files need gems (SPEC §16.4): "💎 2".
     status.gemCost?.let { return context.getString(R.string.badge_gems, it) }
     status.itemsLeft?.let { return context.resources.getQuantityString(R.plurals.badge_items_left, it, it) }
@@ -87,9 +93,20 @@ fun badgeText(context: Context, status: Status): String {
     return context.getString(R.string.badge_ready)
 }
 
-/** Pill on the player: time left today or "finishing this episode" during grace (SPEC §8.3). */
-fun remainingText(context: Context, remainingSeconds: Long?, grace: Boolean): String? = when {
+/** "HH:mm" of a server time with offset (the server's local time), null if unreadable. */
+fun hhmm(serverTime: String): String? =
+    runCatching { OffsetDateTime.parse(serverTime).format(DateTimeFormatter.ofPattern("HH:mm")) }.getOrNull()
+
+/**
+ * Pill on the player: time left today, "finishing this episode" during grace, or the extra
+ * time of a grown-up's "allow now" (SPEC §8.3, §3.6).
+ */
+fun remainingText(context: Context, remainingSeconds: Long?, grace: Boolean, boosted: Boolean = false): String? = when {
     grace -> context.getString(R.string.player_finishing)
+    boosted && remainingSeconds != null && remainingSeconds < 60 ->
+        context.getString(R.string.player_boost_less_than_minute)
+    boosted && remainingSeconds != null ->
+        context.getString(R.string.player_boost, ((remainingSeconds + 59) / 60).toInt())
     remainingSeconds == null -> null
     remainingSeconds < 60 -> context.getString(R.string.player_less_than_minute)
     else -> context.getString(R.string.player_minutes_left, ((remainingSeconds + 59) / 60).toInt())

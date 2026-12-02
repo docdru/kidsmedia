@@ -96,8 +96,25 @@ data class Decision(
     val remainingSeconds: Long? = null,
     val itemsLeft: Int? = null,
     val minutesLeft: Int? = null,
-    val unlocksAt: ZonedDateTime? = null
+    val unlocksAt: ZonedDateTime? = null,
+    // §3.6: a boost covers the file's group until then (null = no boost for it).
+    val boostUntil: ZonedDateTime? = null
 )
+
+/** §3.6 "Allow now": every rule is lifted for these groups until [endsAt]. */
+data class BoostWindow(
+    val endsAt: ZonedDateTime,
+    val allGroups: Boolean = true,
+    val groupIds: Set<Int> = emptySet(),
+    // When the grown-up started it (offline bookkeeping); null = unknown, from the beginning.
+    val startsAt: ZonedDateTime? = null
+) {
+    fun covers(groupId: Int, now: ZonedDateTime): Boolean = now.isBefore(endsAt) && (allGroups || groupId in groupIds)
+
+    /** A play of [groupId] that started at [startedAt] began in this boost: it is free (§3.6). */
+    fun freeStart(groupId: Int, startedAt: ZonedDateTime): Boolean =
+        startsAt?.let { !startedAt.isBefore(it) } != false && covers(groupId, startedAt)
+}
 
 object RulesEngine {
     private fun weekday(t: ZonedDateTime): Int = t.dayOfWeek.value - 1
@@ -307,6 +324,27 @@ object RulesEngine {
             remainingSeconds = remaining.minOrNull()?.toLong(),
             itemsLeft = itemsLeft,
             minutesLeft = minutesLeft
+        )
+    }
+
+    /**
+     * §3.6: apply a running boost to a decision from [evaluate] (the server's `with_boost`).
+     * Inside a boost nothing denies, and nothing stops playback before it ends; after it the
+     * normal rules apply again, with grace.
+     */
+    fun withBoost(decision: Decision, boost: BoostWindow?, groupId: Int, now: ZonedDateTime): Decision {
+        if (boost == null || !boost.covers(groupId, now)) return decision
+        val left = until(boost.endsAt, now).toLong()
+        if (decision.allowed) {
+            val rest = decision.remainingSeconds
+            return decision.copy(remainingSeconds = rest?.let { maxOf(it, left) }, boostUntil = boost.endsAt)
+        }
+        return Decision(
+            allowed = true,
+            remainingSeconds = left,
+            itemsLeft = decision.itemsLeft,
+            minutesLeft = decision.minutesLeft,
+            boostUntil = boost.endsAt
         )
     }
 

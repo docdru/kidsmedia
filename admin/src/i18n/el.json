@@ -449,7 +449,8 @@
     "items_left_other": "Απομένουν {{count}} αρχεία",
     "minutes_left_one": "Απομένει {{count}} λεπτό",
     "minutes_left_other": "Απομένουν {{count}} λεπτά",
-    "unlimited": "Διαθέσιμο"
+    "unlimited": "Διαθέσιμο",
+    "boosted": "⚡ Επιτρέπεται έως {{until}}"
   },
   "devices": {
     "title": "Τάμπλετ",
@@ -490,7 +491,9 @@
     "history_one": "Τελευταία ημέρα",
     "history_other": "Τελευταίες {{count}} ημέρες",
     "days_one": "{{count}} ημέρα",
-    "days_other": "{{count}} ημέρες"
+    "days_other": "{{count}} ημέρες",
+    "boosted": "έξτρα χρόνος",
+    "boostedHelp": "Ξεκίνησε στο «Να επιτραπεί τώρα»: δεν μετρά στα σημερινά αρχεία."
   },
   "errors": {
     "upload_too_large": "Το αρχείο είναι μεγαλύτερο από {{max_mb}} MB.",
@@ -533,7 +536,8 @@
     "webdav_auth_failed": "Ο διακομιστής WebDAV απέρριψε τη σύνδεση (PACKS_WEBDAV_USER, PACKS_WEBDAV_PASSWORD).",
     "webdav_error": "Ο διακομιστής WebDAV απάντησε με σφάλμα {{status}}.",
     "webdav_bad_listing": "Ο διακομιστής WebDAV έστειλε λίστα φακέλου που δεν διαβάζεται.",
-    "webdav_pack_not_found": "Το {{name}} δεν υπάρχει πια στον φάκελο WebDAV."
+    "webdav_pack_not_found": "Το {{name}} δεν υπάρχει πια στον φάκελο WebDAV.",
+    "group_not_found": "Μια επιλεγμένη ομάδα δεν υπάρχει πια."
   },
   "pickers": {
     "thumbTitle": "Μικρογραφία για «{{title}}»",
@@ -573,5 +577,22 @@
     "versionCode": "Κωδικός έκδοσης",
     "upload": "Ανέβασμα",
     "uploading": "Ανέβασμα…"
+  },
+  "boost": {
+    "allowNow": "Να επιτραπεί τώρα",
+    "title": "Να επιτραπεί τώρα",
+    "help": "Αίρει για λίγο όλους τους κανόνες (ώρες κλειδώματος, μπλοκαρισμένες μέρες, όρια, πετράδια). Τα αρχεία που ξεκινούν τώρα δεν μετρούν στα σημερινά αρχεία ή πετράδια. Τα λεπτά μετρούν κανονικά. Μετά ισχύουν ξανά οι κανονικοί κανόνες, με λεπτά χάριτος.",
+    "howLong": "Για πόσο",
+    "minutes_one": "{{count}} λεπτό",
+    "minutes_other": "{{count}} λεπτά",
+    "other": "Άλλο:",
+    "what": "Τι",
+    "everything": "Όλα",
+    "start_one": "Να επιτραπεί για {{count}} λεπτό",
+    "start_other": "Να επιτραπεί για {{count}} λεπτά",
+    "running_one": "Επιτρέπεται · απομένει {{count}} λεπτό",
+    "running_other": "Επιτρέπεται · απομένουν {{count}} λεπτά",
+    "change": "Αλλαγή",
+    "stop": "Τέλος"
   }
 }

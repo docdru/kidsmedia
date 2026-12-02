@@ -1,6 +1,6 @@
 # Kids Media — Specification
 
-Status: draft v0.28 · 2026-11-24 (v0.28: why the gems and stars changed: a log on the tablet, and a popup when a grown-up gave or took gems, §16.6, §14.4b · v0.27: single sign-on for the admin with OpenID Connect, e.g. Authelia, §7.1 · v0.26: story pack zips from a WebDAV folder, §13.5a · v0.25: an uploaded pack zip may bring its recordings, §13.5 · v0.24: stars only for a chapter with every idea done, and the parent's bonus stars, §14.4 · v0.23: example packs may bring their own recordings of the read-aloud texts, §13.5, §14.3 · v0.22: chapters open by doing ideas, not by date, §13.2; the version in the admin header, §9 · v0.21: full-screen button for video, §8 · v0.20: public code, family image with JOY, the story packs and the signed APK, §18 · v0.19: Done activities in the admin: bonus star per task, open again, §17 · v0.18: one language button, Home header on narrow screens, gems screen · v0.17: gems 💎, rules that unlock by gems instead of time, §16 · v0.16: no accidental done, photos of drawings and stories, maths problem sets, simple materials, §15 · v0.15: story language set per queued story, language flags for the child, §14.7 · v0.14: levels, reading, read aloud on the server, rewards, §14 · v0.13: pictures in story packs · v0.12: Greek as a third language, Greek mystery world · v0.11: activities, §13 · v0.10: volume cap per tablet · v0.9: covers without a MIME type · v0.8: release images carry their APK, silent self-update · v0.7: a session belongs to the day it started · v0.6: grace at the midnight rollover, grace per rule, final heartbeat · v0.5: #2/#3 decided · v0.2: open questions resolved, §12 · v0.3: thumbnails, §6.4 · v0.4: review fixes: grace on stream, evening-anchored lockouts, resume per group, cumulative heartbeats, cover fallback)
+Status: draft v0.29 · 2026-12-02 (v0.29: "Allow now", a quick boost from the admin that lifts the rules for chosen groups for a while, §3.6 · v0.28: why the gems and stars changed: a log on the tablet, and a popup when a grown-up gave or took gems, §16.6, §14.4b · v0.27: single sign-on for the admin with OpenID Connect, e.g. Authelia, §7.1 · v0.26: story pack zips from a WebDAV folder, §13.5a · v0.25: an uploaded pack zip may bring its recordings, §13.5 · v0.24: stars only for a chapter with every idea done, and the parent's bonus stars, §14.4 · v0.23: example packs may bring their own recordings of the read-aloud texts, §13.5, §14.3 · v0.22: chapters open by doing ideas, not by date, §13.2; the version in the admin header, §9 · v0.21: full-screen button for video, §8 · v0.20: public code, family image with JOY, the story packs and the signed APK, §18 · v0.19: Done activities in the admin: bonus star per task, open again, §17 · v0.18: one language button, Home header on narrow screens, gems screen · v0.17: gems 💎, rules that unlock by gems instead of time, §16 · v0.16: no accidental done, photos of drawings and stories, maths problem sets, simple materials, §15 · v0.15: story language set per queued story, language flags for the child, §14.7 · v0.14: levels, reading, read aloud on the server, rewards, §14 · v0.13: pictures in story packs · v0.12: Greek as a third language, Greek mystery world · v0.11: activities, §13 · v0.10: volume cap per tablet · v0.9: covers without a MIME type · v0.8: release images carry their APK, silent self-update · v0.7: a session belongs to the day it started · v0.6: grace at the midnight rollover, grace per rule, final heartbeat · v0.5: #2/#3 decided · v0.2: open questions resolved, §12 · v0.3: thumbnails, §6.4 · v0.4: review fixes: grace on stream, evening-anchored lockouts, resume per group, cumulative heartbeats, cover fallback)
 
 A self-hosted media server for a child's Android tablet. A parent uploads music, audiobooks and videos to a Docker web app on a public Linux server, puts them into groups, and sets usage rules. A dedicated Android app on the tablet streams the media and enforces the rules.
 
@@ -178,6 +178,8 @@ The admin rule editor shows windows over midnight with "(until next morning)". I
 | Midnight rollover books to the session's day | The midnight-starting lockout example: the heartbeat at 00:00 books the last 600 s to Friday, and no Saturday `play` row is created, with or without grace. |
 | A story running past midnight | Rule: all, all days, max_items=1. An episode started Fri 23:30 plays until 00:10. All 40 min are booked to Friday, and on Saturday another episode can still be started. |
 | A video running past midnight | The weekday/weekend video rules (30 / 60 min). A video started Fri 23:40 keeps Friday's 30 min after midnight: at 00:05 `remaining_seconds = 300`, at 00:10 it stops with `minute_limit` (limit 30), and its stream gets 403. A new video started at 00:10 gets Saturday's 60 min. |
+| Allow now during a lockout | Rule: all, lockout 14:00–16:00. Sat 14:20: start denied (`lockout`). The parent allows {Stories} for 30 min: a story starts with `remaining_seconds = 1800` and `boost_until`, its stream gets 206, a cartoon is still denied. At 14:50 the boost ends with 40 min of the story left: the heartbeat answers `lockout` and the stream 403. With `grace_minutes = 10` and ≤ 10 min left, it finishes. |
+| Allow now after today's story | Rule: {Stories}, max_items=1. Episode 1 has played; episode 2 is denied (`item_limit`). A 20-minute boost: episode 2 plays (`boosted`), today's file count stays 1, its minutes count. When the boost ends, episode 2 stops (`item_limit`, no grace) and can't be started again; episode 1 still can. |
 | A later rule needs its own grace | Rule A: {Music}, max_minutes=5, `grace_minutes=10`. Rule B: all, lockout 14:30–07:00. Song of 15 min, started 14:20. At 14:25 A runs out with 10 min left → grace. At 14:30 B starts with 5 min left: with B `grace_minutes=0` playback stops (`lockout`) and streaming gets 403. With B `grace_minutes=5` it continues, and the grace now expires at 14:40 (2 × 5 min after 14:30). |
 
 ### 3.5 Admin conveniences
@@ -185,6 +187,22 @@ The admin rule editor shows windows over midnight with "(until next morning)". I
 - **Simulate.** Pick a weekday and time to preview the rules at that moment (P1).
 - **Reset today.** Deletes today's plays and minutes. Useful as a reward or after a mistake.
 - **Bonus.** Grant +N minutes or +1 item for today, stored as a one-day adjustment (P2).
+- **Allow now.** Lift every rule for some groups for a while, right away (§3.6).
+
+### 3.6 Allow now (quick boost)
+
+A parent can let the child play **now**, whatever the rules say: at bedtime as a treat, on a blocked day, or after today's story is used up. The bonus (§3.5) can't do that, because it only raises limits and never opens a lockout or a `block`.
+
+- **What:** a boost lifts **every** rule (block, lockouts, item and minute limits, gems) for the chosen groups, or all groups, from now until `ends_at = now + minutes` (1–240). At most one boost runs per child: a new one replaces it, so "allow now" again resets the time and the groups. "Stop" ends it at once.
+- **Engine:** `with_boost(decision, boost, group, now)` is applied after `evaluate()` (§3.2). Inside a boost every decision is `allowed`, with `remaining_seconds` at least the time to the boost's end (never shorter, so nothing stops playback earlier; `null` stays `null`) and `boost_until`. The same applies at all three enforcement points (start, heartbeat, stream) and in the library, the preview and the offline snapshot. The tablet's engine port does the same (`RulesEngine.withBoost`).
+- **Counting:**
+  - A file **started** while a boost covers its group gets `plays.boosted = 1`. It uses up **no item** and **no gems**: it is not a started file for §3.3 or §16.2. After the boost it is a new file again: to go on, it must be allowed as a new start; it then counts and the flag goes to 0. So an extra story doesn't stay free to replay for the rest of the day.
+  - A file that already counts (it used up an item or paid gems today) keeps counting as usual. One that was only tapped before the boost (under `count_after_seconds`, nothing paid) and is started again in it becomes boosted too.
+  - **Minutes count** during a boost like at any other time (as during grace), so the day's minutes and the history stay true.
+  - Offline plays (§5.3a) whose `started_at` lies in a boost for their group are booked as boosted. The tablet's offline engine does the same with the snapshot's boost (`starts_at` to `ends_at`): such plays and a session started in it add minutes but are no started files, so they use up no item and spend no gems.
+- **When it ends:** the normal rules apply again on the next heartbeat. A lockout or minute limit can grant grace (§3.3a) as at any lockout start; `block`, item limits and gems never do.
+- **Tablet:** Home shows "⚡ Extra time! Still 24 min" (it counts down and disappears at the end), covered tiles say "⚡ Extra time until 15:10", and the player's pill reads "⚡ Extra time · 24 min" while the boost lets the file play. The library is refreshed every minute, so a boost reaches the tablet within a minute.
+- **Admin:** "⚡ Allow now" in the header of every page: a duration (15, 30, 60 min or any number up to 240) and the groups (default: everything). While it runs, the header shows "Allowed · 24 min left" with "Change" and "Stop". The "Right now" panel shows covered groups as "⚡ Allowed until 15:10", and the play log marks boosted files "⚡ extra time" (they don't count in "files used", in the Today tiles or in the history).
 
 ---
 
@@ -331,7 +349,7 @@ All JSON. Device endpoints need `Authorization: Bearer <device token>`. Admin en
 - Switching a group from `true` to `false` deletes its stored positions.
 
 ### 5.3a Offline (M7)
-- `GET /api/offline/snapshot` → `{server_time, time_zone, group_ids, rules[], usage{day, started{media_id: group_id}, seconds{group_id: s}, extra_items{rule_id}, extra_minutes{rule_id}}}`. Only enabled rules of the device's profile. The app runs the same rules engine (§3) on it while offline.
+- `GET /api/offline/snapshot` → `{server_time, time_zone, group_ids, rules[], usage{day, started{media_id: group_id}, seconds{group_id: s}, extra_items{rule_id}, extra_minutes{rule_id}}, boost{starts_at, ends_at, all_groups, group_ids} | null}` (boost: §3.6). Only enabled rules of the device's profile. The app runs the same rules engine (§3) on it while offline.
 - `GET /api/media/{id}/download` → the whole file for the offline copy, only for items marked offline (403 `not_offline`). Downloading is not playing, so no rule check; plays count when they happen.
 - `POST /api/play/batch {events:[{event_id, media_id, started_at (with offset), seconds, position_ms}]}` → `{accepted, duplicates, unknown_media}`. Each `event_id` is booked once. The day comes from `started_at` in the server's TZ; a `started_at` in the future is pulled back to now; one event books at most 6 h. Offline plays count towards item and minute limits like online ones.
 - The library marks `offline` on groups and items and gives each item's `size`. Admin: `PATCH /api/admin/groups/{id} {offline}` and `PATCH /api/admin/media/{id} {offline}`.
@@ -349,7 +367,8 @@ All JSON. Device endpoints need `Authorization: Bearer <device token>`. Admin en
   - `DELETE /api/admin/media/{id}/thumb` re-runs the automatic choice.
   - `POST /api/admin/groups/{id}/thumbs/apply {source:"upload-of", media_id}` uses one image for every item in the group. This is handy for audiobook series without embedded art.
 - Rules: `POST /api/admin/rules`, `PATCH|DELETE /api/admin/rules/{id}`, `GET /api/admin/preview?at=2026-11-07T14:20`.
-- Usage: `GET /api/admin/usage?day=`, `GET /api/admin/usage/history?days=7`, `POST /api/admin/usage/reset-today`, `POST /api/admin/usage/bonus {rule_id, extra_items, extra_minutes}` (adds to that rule's limits for today only).
+- Usage: `GET /api/admin/usage?day=`, `GET /api/admin/usage/history?days=7`, `POST /api/admin/usage/reset-today`, `POST /api/admin/usage/bonus {rule_id, extra_items, extra_minutes}` (adds to that rule's limits for today only). Play log entries carry `boosted` (§3.6).
+- Allow now (§3.6): `GET /api/admin/boost` → `{boost: {id, all_groups, group_ids, minutes, created_at, ends_at} | null}`; `POST /api/admin/boost {minutes 1–240, all_groups, group_ids}` (replaces a running boost; no groups without `all_groups` → 422, an unknown group → 404 `group_not_found`); `DELETE /api/admin/boost` ends it now. Start, heartbeat and the library's group `status` carry `boost_until` (null = no boost for that file), and the library `boost {ends_at, all_groups, group_ids} | null`.
 - App updates: `PUT /api/admin/app/apk?version_name=&version_code=` (raw APK body, must be newer than the latest; the newest 3 are kept), `GET /api/admin/app`.
 - `GET /healthz`.
 
@@ -374,7 +393,9 @@ rules(id, profile_id NULL = all profiles, name, enabled, days TEXT '0123456', al
 graces(id, profile_id, media_id, rule_id, rule_ids JSON, day, granted_at, start_position_ms, until_position_ms, expires_at, ended_at)
 rule_groups(rule_id→rules, group_id→groups)            PK(rule_id, group_id)
 plays(id, profile_id DEFAULT 1, media_id → media ON DELETE SET NULL, group_id (snapshot), title (snapshot),
-      day DATE, seconds REAL, started_at, last_at)       UNIQUE(profile_id, media_id, day)
+      day DATE, seconds REAL, started_at, last_at,
+      boosted BOOL DEFAULT 0)                            UNIQUE(profile_id, media_id, day)  -- boosted: §3.6
+boosts(id, profile_id, all_groups, group_ids JSON, minutes, created_at, ends_at)  -- §3.6; "stop" sets ends_at = now
 play_sessions(id, profile_id, device_id, media_id, day, started_at, last_heartbeat_at,
               last_total_seconds)                        -- §3.3: total only grows; pruned after 7 days (heartbeat → 404)
 positions(profile_id, media_id, position_ms, updated_at) PK(profile_id, media_id)
@@ -474,9 +495,9 @@ Matches the clickable prototype *"Kids Media — Tablet app"*.
 
 The app runs full screen: the status bar, the navigation bar and a tablet's taskbar are hidden (a swipe from the edge shows them for a moment), and content keeps clear of anything that stays covered (a camera cutout). Every screen works in landscape and portrait; below 840 dp of width the story screen (§13.7) stacks its parts and shows the activities as a 2 × 2 grid.
 
-1. **Home:** a header with the greeting, the language button (§14.7), the stars (§14.4) and the gems (§16.4) — on a narrow screen (< 760 dp, a tablet held upright) the buttons go on their own line under the greeting — then a grid of large group tiles (group cover picture, name, colour bar). A badge on each tile shows "1 story left", "40 min left", "Locked until 7:00" or "Not today". Locked tiles are dimmed with a lock icon and stay tappable to show the reason.
+1. **Home:** a header with the greeting, the language button (§14.7), the stars (§14.4) and the gems (§16.4) — on a narrow screen (< 760 dp, a tablet held upright) the buttons go on their own line under the greeting — then a grid of large group tiles (group cover picture, name, colour bar). A badge on each tile shows "1 story left", "40 min left", "Locked until 7:00", "Not today" or, during a boost, "⚡ Extra time until 15:10"; a banner under the header counts the boost down (§3.6). Locked tiles are dimmed with a lock icon and stay tappable to show the reason.
 2. **Group:** a header with the group cover, then a list of items with thumbnail (a 16:9 thumbnail for videos), title and duration, a progress bar when partly played, and a "played today" tick. When the group's item limit is used up, already-played items stay playable and the others show a lock.
-3. **Player:** big thumbnail (`lg`; a poster frame for video), title, play/pause (≥96 dp), back 15 s / forward 30 s, a seek bar (tap or drag to jump; seeking during grace follows §3.3a), and a "time left today" pill, which reads "Finishing this episode" during grace. Video has a round full-screen button (72 dp, four corner brackets) in its top corner: the video then fills the screen, with tap-to-show controls, a leave button (inward brackets) top left and the time-left pill and gems top right. The leave button or the back gesture returns to the player; full screen holds no rule state, so blocks and grace work as before. A buffering spinner shows over the cover or video.
+3. **Player:** big thumbnail (`lg`; a poster frame for video), title, play/pause (≥96 dp), back 15 s / forward 30 s, a seek bar (tap or drag to jump; seeking during grace follows §3.3a), and a "time left today" pill, which reads "Finishing this episode" during grace and "⚡ Extra time · 24 min" during a boost (§3.6). Video has a round full-screen button (72 dp, four corner brackets) in its top corner: the video then fills the screen, with tap-to-show controls, a leave button (inward brackets) top left and the time-left pill and gems top right. The leave button or the back gesture returns to the player; full screen holds no rule state, so blocks and grace work as before. A buffering spinner shows over the cover or video.
 4. **Reason screen:** a friendly full-screen message ("Time's up for today", "Sleeping time until 7:00") with a single "OK" button back to Home.
 5. **Parent gate:** long press on the settings dot opens the PIN pad, then Settings (server, device name, volume cap, pairing state, version, update).
 6. **First run:** enter server URL, then the 6-digit pairing code, then set a parent PIN.
@@ -490,6 +511,8 @@ Matches the clickable prototype *"Kids Media — Parent admin"*.
 2. **Rules:** rule cards with a plain-language summary ("Max 1 file per day from Moon Pirates + Detective Fox · Sat, Sun"). The editor has scope checkboxes, weekday pills, mode, limits and lockout windows. A "Right now" panel shows what the child can play.
 3. **Devices:** paired tablets with last seen, a "Max volume" picker (no limit, 90 % … 20 %) and revoke, and "Pair new tablet" showing a 6-digit code and countdown.
 4. **Activity:** today per group (items used/limit, minutes used/limit), a play log, "Reset today", and a 7-day history.
+
+The header has **⚡ Allow now** on every page (§3.6): duration and groups, then the time left with "Change" and "Stop".
 
 The header shows the server's release under the title ("Parent admin · v0.9.0"). Release images carry their tag as `KIDSMEDIA_VERSION` (set by `release.yml`, inherited by the family image), images from `main` show `main-<sha>`, and a server run from source shows `dev`. `GET /api/admin/me` and `/healthz` return it as `version`.
 
@@ -974,6 +997,7 @@ v0.17. A second currency next to the stars of §14.4, for unlocking media: a rul
 | 47 | Who gives gems? | The parent in the admin first; later the app (e.g. morning routine). |
 | 60 | Can the child see why gems and stars changed? (v0.28) | Yes: a log on the gems screen and on the Rewards screen (§16.6, §14.4b), with pictures for children who can't read yet. |
 | 61 | Which changes pop up? (v0.28) | A grown-up's gem changes, once each, on Home (§16.6). Not spends (the child caused them and saw "💎 −2"), and not stars (the done screen shows them). Seen is kept on the tablet, not on the server. |
+| 62 | A quick "allow now"? (v0.29) | Yes: a boost lifts every rule for chosen groups (default all) for 1–240 min, from the header of the admin (§3.6). Files started in it use up no item and no gems and aren't free to replay afterwards; minutes still count. When it ends, the rules return with grace as usual. One boost at a time; a new one replaces it. |
 
 ### 16.6 Why the gems changed, and the popup
 

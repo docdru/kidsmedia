@@ -1,15 +1,16 @@
 """Bridge between the database and the pure rules engine (SPEC §3)."""
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, tzinfo
 from typing import Any
 
 from pydantic import BaseModel, Field
 from sqlalchemy import Connection, Row, and_, func, or_, select
 
-from kidsmedia.clock import Clock, to_db
+from kidsmedia.clock import Clock, from_db, to_db
 from kidsmedia.config import Settings
 from kidsmedia.db import (
     adjustments,
+    boosts,
     graces,
     groups,
     media,
@@ -19,7 +20,16 @@ from kidsmedia.db import (
     rules,
 )
 from kidsmedia.gems import gem_balance, gems_paid
-from kidsmedia.rules import GRACEABLE, Decision, Rule, Usage, Window, evaluate
+from kidsmedia.rules import (
+    GRACEABLE,
+    Boost,
+    Decision,
+    Rule,
+    Usage,
+    Window,
+    evaluate,
+    with_boost,
+)
 
 
 class Status(BaseModel):
@@ -34,6 +44,8 @@ class Status(BaseModel):
     remaining_seconds: int | None = None
     # §16.3: the gems a new file of the group needs today; None = no gem rule applies.
     gem_cost: int | None = None
+    # §3.6: a boost ("allow now") covers the group until then; null = none.
+    boost_until: datetime | None = None
 
 
 def status_from(decision: Decision) -> Status:
@@ -46,6 +58,7 @@ def status_from(decision: Decision) -> Status:
         unlocks_at=decision.unlocks_at,
         remaining_seconds=decision.remaining_seconds,
         gem_cost=decision.gem_cost,
+        boost_until=decision.boost_until,
     )
 
 
@@ -89,13 +102,16 @@ def load_usage(conn: Connection, profile_id: int, day: str) -> Usage:
     seconds: dict[int, float] = {}
     played: dict[int, float] = {}
     for p in conn.execute(
-        select(plays.c.id, plays.c.media_id, plays.c.group_id, plays.c.seconds).where(
-            plays.c.profile_id == profile_id, plays.c.day == day
-        )
+        select(
+            plays.c.id, plays.c.media_id, plays.c.group_id, plays.c.seconds, plays.c.boosted
+        ).where(plays.c.profile_id == profile_id, plays.c.day == day)
     ):
         # Deleted media keeps counting (SPEC §3.3): use a key that can't clash with media ids.
         key = p.media_id if p.media_id is not None else -p.id
-        started[key] = p.group_id
+        # §3.6: a file started in a boost isn't a started file (no item, no gems): after
+        # the boost it is a new file again. Its minutes count like any others.
+        if not p.boosted:
+            started[key] = p.group_id
         played[key] = played.get(key, 0.0) + p.seconds
         seconds[p.group_id] = seconds.get(p.group_id, 0.0) + p.seconds
     extra_items: dict[int, int] = {}
@@ -127,6 +143,37 @@ def load_usage(conn: Connection, profile_id: int, day: str) -> Usage:
         gem_balance=gem_balance(conn, profile_id),
         gems_paid=gems_paid(conn, profile_id, day),
     )
+
+
+def boost_from_row(row: Row[Any], zone: tzinfo) -> Boost:
+    return Boost(
+        ends_at=from_db(row.ends_at).astimezone(zone),
+        starts_at=from_db(row.created_at).astimezone(zone),
+        all_groups=row.all_groups,
+        group_ids=frozenset(int(i) for i in row.group_ids or ()),
+    )
+
+
+def running_boost_row(conn: Connection, profile_id: int, at: datetime) -> Row[Any] | None:
+    """The boost running at `at` (§3.6), the newest if several overlap."""
+    return conn.execute(
+        select(boosts)
+        .where(
+            boosts.c.profile_id == profile_id,
+            boosts.c.created_at <= to_db(at),
+            boosts.c.ends_at > to_db(at),
+        )
+        .order_by(boosts.c.id.desc())
+        .limit(1)
+    ).first()
+
+
+def running_boost(conn: Connection, profile_id: int, at: datetime) -> Boost | None:
+    """`at` is an aware local time; the boost's end comes back in the same zone."""
+    if at.tzinfo is None:
+        raise ValueError("running_boost() needs an aware datetime")
+    row = running_boost_row(conn, profile_id, at)
+    return None if row is None else boost_from_row(row, at.tzinfo)
 
 
 def all_group_ids(conn: Connection) -> list[int]:
@@ -166,11 +213,22 @@ class Evaluator:
         self.rules = load_rules(conn, profile_id)
         self.usage = load_usage(conn, profile_id, self.day)
         self.group_ids = all_group_ids(conn)
+        self.boost = running_boost(conn, profile_id, now_local)
+
+    def boosted(self, group_id: int) -> bool:
+        """A boost covers `group_id` now (§3.6)."""
+        return self.boost is not None and self.boost.covers(group_id, self.now)
 
     def decide(
-        self, group_id: int, media_id: int | None, *, ignore_item_limit: bool = False
+        self,
+        group_id: int,
+        media_id: int | None,
+        *,
+        ignore_item_limit: bool = False,
+        boost: bool = True,
     ) -> Decision:
-        return evaluate(
+        """boost=False: the rules alone, as if no boost ran (§3.6)."""
+        decision = evaluate(
             self.rules,
             self.usage,
             self.group_ids,
@@ -180,6 +238,7 @@ class Evaluator:
             ignore_item_limit=ignore_item_limit,
             limits_day=self.limits_day,
         )
+        return with_boost(decision, self.boost, group_id, self.now) if boost else decision
 
 
 RUNNING_SESSION = timedelta(minutes=10)

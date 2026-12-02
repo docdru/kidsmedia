@@ -314,6 +314,96 @@
         "title": "Bonus",
         "type": "object"
       },
+      "BoostIn": {
+        "properties": {
+          "all_groups": {
+            "default": true,
+            "title": "All Groups",
+            "type": "boolean"
+          },
+          "group_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 500,
+            "title": "Group Ids",
+            "type": "array"
+          },
+          "minutes": {
+            "maximum": 240.0,
+            "minimum": 1.0,
+            "title": "Minutes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "minutes"
+        ],
+        "title": "BoostIn",
+        "type": "object"
+      },
+      "BoostOut": {
+        "properties": {
+          "all_groups": {
+            "title": "All Groups",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "ends_at": {
+            "format": "date-time",
+            "title": "Ends At",
+            "type": "string"
+          },
+          "group_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Group Ids",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "minutes": {
+            "title": "Minutes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "all_groups",
+          "group_ids",
+          "minutes",
+          "created_at",
+          "ends_at"
+        ],
+        "title": "BoostOut",
+        "type": "object"
+      },
+      "BoostState": {
+        "properties": {
+          "boost": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BoostOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "boost"
+        ],
+        "title": "BoostState",
+        "type": "object"
+      },
       "ChapterTexts": {
         "additionalProperties": false,
         "properties": {
@@ -2131,6 +2221,18 @@
             "title": "Allowed",
             "type": "boolean"
           },
+          "boost_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Boost Until"
+          },
           "grace": {
             "$ref": "#/components/schemas/Grace"
           },
@@ -2308,6 +2410,16 @@
       },
       "Library": {
         "properties": {
+          "boost": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LibraryBoost"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "gems": {
             "$ref": "#/components/schemas/Gems"
           },
@@ -2341,6 +2453,34 @@
           "gems"
         ],
         "title": "Library",
+        "type": "object"
+      },
+      "LibraryBoost": {
+        "description": "§3.6: a running \"allow now\"; each covered group's status has `boost_until`.",
+        "properties": {
+          "all_groups": {
+            "title": "All Groups",
+            "type": "boolean"
+          },
+          "ends_at": {
+            "format": "date-time",
+            "title": "Ends At",
+            "type": "string"
+          },
+          "group_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Group Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ends_at",
+          "all_groups",
+          "group_ids"
+        ],
+        "title": "LibraryBoost",
         "type": "object"
       },
       "LibraryGroup": {
@@ -3275,6 +3415,11 @@
       },
       "PlayLogEntry": {
         "properties": {
+          "boosted": {
+            "default": false,
+            "title": "Boosted",
+            "type": "boolean"
+          },
           "gems_spent": {
             "default": 0,
             "title": "Gems Spent",
@@ -4248,6 +4393,16 @@
       "Snapshot": {
         "description": "Everything the app needs to run the rules engine itself (SPEC §3) while offline.",
         "properties": {
+          "boost": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SnapshotBoost"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "group_ids": {
             "items": {
               "type": "integer"
@@ -4283,6 +4438,40 @@
           "usage"
         ],
         "title": "Snapshot",
+        "type": "object"
+      },
+      "SnapshotBoost": {
+        "description": "§3.6: the running boost; the app lifts the rules for its groups until ends_at.",
+        "properties": {
+          "all_groups": {
+            "title": "All Groups",
+            "type": "boolean"
+          },
+          "ends_at": {
+            "format": "date-time",
+            "title": "Ends At",
+            "type": "string"
+          },
+          "group_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Group Ids",
+            "type": "array"
+          },
+          "starts_at": {
+            "format": "date-time",
+            "title": "Starts At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "starts_at",
+          "ends_at",
+          "all_groups",
+          "group_ids"
+        ],
+        "title": "SnapshotBoost",
         "type": "object"
       },
       "SnapshotRule": {
@@ -4794,6 +4983,18 @@
             "title": "Allowed",
             "type": "boolean"
           },
+          "boost_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Boost Until"
+          },
           "grace": {
             "$ref": "#/components/schemas/Grace"
           },
@@ -4877,6 +5078,18 @@
             "default": true,
             "title": "Allowed",
             "type": "boolean"
+          },
+          "boost_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Boost Until"
           },
           "gem_cost": {
             "anyOf": [
@@ -6402,6 +6615,87 @@
         "summary": "Auth Config",
         "tags": [
           "admin: auth"
+        ]
+      }
+    },
+    "/api/admin/boost": {
+      "delete": {
+        "description": "End the running boost now; the normal rules (with grace) apply again (§3.6).",
+        "operationId": "stop_boost_api_admin_boost_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoostState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Stop Boost",
+        "tags": [
+          "admin: boost"
+        ]
+      },
+      "get": {
+        "operationId": "get_boost_api_admin_boost_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoostState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Boost",
+        "tags": [
+          "admin: boost"
+        ]
+      },
+      "post": {
+        "description": "Lift every rule for the chosen groups for `minutes`, from now (§3.6). A running\nboost is replaced, so \"allow now\" again resets the time and the groups.",
+        "operationId": "start_boost_api_admin_boost_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BoostIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoostState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Boost",
+        "tags": [
+          "admin: boost"
         ]
       }
     },

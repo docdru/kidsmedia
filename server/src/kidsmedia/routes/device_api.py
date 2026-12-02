@@ -97,10 +97,19 @@ class Gems(BaseModel):
     news_id: int | None = None
 
 
+class LibraryBoost(BaseModel):
+    """§3.6: a running "allow now"; each covered group's status has `boost_until`."""
+
+    ends_at: datetime
+    all_groups: bool
+    group_ids: list[int]
+
+
 class Library(BaseModel):
     server_time: datetime
     groups: list[LibraryGroup]
     gems: Gems
+    boost: LibraryBoost | None = None
     # This tablet's volume cap (% of the media stream's maximum), null = none.
     max_volume_percent: int | None = None
 
@@ -233,6 +242,13 @@ def library(
             news_id=latest_admin_id(conn, device.profile_id),
         ),
         max_volume_percent=device.max_volume_percent,
+        boost=None
+        if ev.boost is None
+        else LibraryBoost(
+            ends_at=ev.boost.ends_at,
+            all_groups=ev.boost.all_groups,
+            group_ids=sorted(ev.boost.group_ids),
+        ),
     )
 
 

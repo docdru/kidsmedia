@@ -379,4 +379,55 @@ class RulesEngineTest {
         assertEquals(Reason.GEMS, eval(weekendGems, at(5, "15:00"), video(emptyMap(), 0), group = cartoons).reason)
         assertTrue(RulesEngine.dueGemSpends(weekendGems, video(mapOf(31 to 10.0), 0), 2).isEmpty())
     }
+
+    // ---- §3.6 "Allow now", mirrored from server/tests/test_boost.py ----
+
+    private val bedtime = Rule(1, everyDay, allGroups = true, lockouts = listOf(Window.parse("14:00", "15:00")))
+
+    @Test
+    fun boostLiftsADenialUntilItEnds() {
+        val now = at(5, "14:20")
+        val denied = eval(listOf(bedtime), now)
+        assertFalse(denied.allowed)
+        val boost = BoostWindow(now.plusMinutes(30))
+        val d = RulesEngine.withBoost(denied, boost, 1, now)
+        assertTrue(d.allowed)
+        assertNull(d.reason)
+        assertEquals(1800L, d.remainingSeconds)
+        assertEquals(boost.endsAt, d.boostUntil)
+        // Over: the rules alone again.
+        assertEquals(denied, RulesEngine.withBoost(denied, boost, 1, now.plusMinutes(30)))
+    }
+
+    @Test
+    fun boostOnlyForItsGroups() {
+        val now = at(5, "14:20")
+        val denied = eval(listOf(bedtime), now, group = 2)
+        val boost = BoostWindow(now.plusMinutes(30), allGroups = false, groupIds = setOf(1))
+        assertEquals(denied, RulesEngine.withBoost(denied, boost, 2, now))
+        assertTrue(RulesEngine.withBoost(eval(listOf(bedtime), now), boost, 1, now).allowed)
+    }
+
+    @Test
+    fun boostNeverStopsPlaybackBeforeItsEnd() {
+        val now = at(5, "14:20")
+        val soon = Rule(1, everyDay, allGroups = true, lockouts = listOf(Window.parse("14:30", "15:00")))
+        val allowed = eval(listOf(soon), now)
+        assertEquals(600L, allowed.remainingSeconds)
+        val boost = BoostWindow(now.plusMinutes(30))
+        assertEquals(1800L, RulesEngine.withBoost(allowed, boost, 1, now).remainingSeconds)
+        assertNull(RulesEngine.withBoost(eval(emptyList(), now), boost, 1, now).remainingSeconds)
+    }
+
+    @Test
+    fun boostAlsoLiftsBlockAndGems() {
+        val now = at(5, "14:20")
+        val boost = BoostWindow(now.plusMinutes(5))
+        for (r in listOf(
+            Rule(1, everyDay, allGroups = true, block = true),
+            Rule(2, everyDay, allGroups = true, gemCost = 2)
+        )) {
+            assertTrue(RulesEngine.withBoost(eval(listOf(r), now), boost, 1, now).allowed)
+        }
+    }
 }
