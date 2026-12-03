@@ -11,8 +11,13 @@ android {
     namespace = "app.kidsmedia"
     // AGP 9 compiles Kotlin itself (built-in Kotlin, no kotlin-android plugin); the Kotlin
     // version comes from the compose/serialization plugins in libs.versions.toml.
-    // compileSdk 37: required by Compose 1.12, okhttp 5 and coil 3.6.
-    compileSdk = 37
+    // compileSdk 37.1: Compose 1.13 (BOM 2026.11) needs the 37.1 minor API level; 37 was
+    // required by Compose 1.12, okhttp 5 and coil 3.6.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "app.kidsmedia"
