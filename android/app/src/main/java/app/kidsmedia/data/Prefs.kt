@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import app.kidsmedia.playback.VolumePolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.builtins.ListSerializer
 
 private val Context.dataStore by preferencesDataStore(name = "kidsmedia")
 
@@ -28,6 +30,14 @@ data class Pairing(val baseUrl: String, val token: String)
  */
 data class AutoUpdateState(val checkedAtMs: Long? = null, val attemptedCode: Int? = null)
 
+private val capsSerializer = ListSerializer(OutputCap.serializer())
+
+/** Stored caps per output; anything unreadable counts as none (the tablet's cap holds). */
+internal fun decodeCaps(json: String?): Map<String, Int> = json
+    ?.let { runCatching { ApiJson.decodeFromString(capsSerializer, it) }.getOrNull() }
+    ?.associate { it.key to it.maxVolumePercent }
+    .orEmpty()
+
 /** Server address and device token (SPEC §4.3 storage). Exposed synchronously for OkHttp. */
 class Prefs(private val context: Context, scope: CoroutineScope) : Credentials {
     private val urlKey = stringPreferencesKey("server_url")
@@ -36,6 +46,7 @@ class Prefs(private val context: Context, scope: CoroutineScope) : Credentials {
     private val autoCheckedKey = longPreferencesKey("auto_update_checked_at")
     private val autoAttemptedKey = intPreferencesKey("auto_update_attempted_code")
     private val maxVolumeKey = intPreferencesKey("max_volume_percent")
+    private val outputCapsKey = stringPreferencesKey("audio_output_caps")
     private val gemNewsSeenKey = intPreferencesKey("gem_news_seen_id")
 
     /** False until DataStore has been read once, so the UI doesn't flash the setup screen. */
@@ -55,11 +66,14 @@ class Prefs(private val context: Context, scope: CoroutineScope) : Credentials {
             }.stateIn(scope, SharingStarted.Eagerly, null)
 
     /**
-     * The volume cap from the server, kept so it holds after a restart and while offline.
-     * It stays when the tablet is re-paired: only the server lifts it.
+     * The volume caps from the server (the tablet's and those per output, SPEC §5.1), kept
+     * so they hold after a restart and while offline. They stay when the tablet is
+     * re-paired: only the server lifts them.
      */
-    val maxVolumePercent: StateFlow<Int?> =
-        context.dataStore.data.map { it[maxVolumeKey] }.stateIn(scope, SharingStarted.Eagerly, null)
+    val volumePolicy: StateFlow<VolumePolicy> =
+        context.dataStore.data
+            .map { VolumePolicy(it[maxVolumeKey], decodeCaps(it[outputCapsKey])) }
+            .stateIn(scope, SharingStarted.Eagerly, VolumePolicy())
 
     override val baseUrl: String? get() = pairing.value?.baseUrl
     override val token: String? get() = pairing.value?.token
@@ -77,16 +91,21 @@ class Prefs(private val context: Context, scope: CoroutineScope) : Credentials {
         context.dataStore.edit { it[pinKey] = hashed }
     }
 
-    suspend fun saveMaxVolume(percent: Int?) {
-        if (percent == maxVolumePercent.value) return
+    suspend fun saveVolume(percent: Int?, outputs: List<OutputCap>) {
+        val policy = VolumePolicy(percent, outputs.associate { it.key to it.maxVolumePercent })
+        if (policy == volumePolicy.value) return
         context.dataStore.edit {
             if (percent == null) {
                 it.remove(maxVolumeKey)
             } else {
                 it[maxVolumeKey] = percent
             }
+            it[outputCapsKey] = ApiJson.encodeToString(capsSerializer, outputs)
         }
     }
+
+    /** Only the caps per output, e.g. from the answer to reporting an output. */
+    suspend fun saveOutputCaps(outputs: List<OutputCap>) = saveVolume(volumePolicy.value.percent, outputs)
 
     /**
      * The newest gem change by a grown-up the child has seen in the popup (SPEC §16.6), or

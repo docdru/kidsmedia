@@ -74,6 +74,11 @@
     <string name="settings_max_volume">Maximale Lautstärke</string>
     <string name="settings_max_volume_percent">%1$d %%</string>
     <string name="settings_max_volume_none">Keine Grenze</string>
+    <string name="settings_max_volume_on">%1$s · %2$s</string>
+    <string name="settings_output_speaker">Lautsprecher</string>
+    <string name="settings_output_bluetooth">Bluetooth-Gerät</string>
+    <string name="settings_output_wired">Kabelkopfhörer</string>
+    <string name="settings_output_usb">USB-Kopfhörer</string>
     <string name="settings_language">Sprache</string>
     <string name="settings_change_pin">PIN ändern</string>
     <string name="settings_unpair">Neu koppeln</string>

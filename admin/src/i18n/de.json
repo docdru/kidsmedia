@@ -467,9 +467,20 @@
     "enterCode": "Gib diesen Code in der App auf dem Tablet ein:",
     "code": "Kopplungscode",
     "expiresIn": "Gültig für {{time}}",
-    "maxVolume": "Maximale Lautstärke",
+    "maxVolume": "Maximale Lautstärke (Lautsprecher)",
     "noVolumeLimit": "Keine Grenze",
-    "volumeHint": "Begrenzt die Medienlautstärke des Tablets, für Lautsprecher und Kopfhörer. Gilt nach etwa einer Minute.",
+    "volumeHint": "Begrenzt die Medienlautstärke des Tablets am Lautsprecher und an Kopfhörern ohne eigene Einstellung. Gilt nach etwa einer Minute.",
+    "outputs": "Kopfhörer und Bluetooth",
+    "likeSpeaker": "Wie Lautsprecher",
+    "outputLastUsed": "zuletzt benutzt {{when}}",
+    "forgetOutput": "Vergessen",
+    "confirmForgetOutput": "\"{{name}}\" vergessen? Spielt das Tablet wieder darüber, erscheint es hier wieder mit der Grenze des Lautsprechers.",
+    "outputsHint": "Kopfhörer und Bluetooth-Geräte erscheinen hier, sobald das Tablet darüber gespielt hat. Kinderkopfhörer begrenzen die Lautstärke oft selbst und können deshalb eine höhere oder keine Grenze bekommen.",
+    "outputKind": {
+      "bluetooth": "Bluetooth-Gerät",
+      "wired": "Kabelkopfhörer",
+      "usb": "USB-Kopfhörer"
+    },
     "status": {
       "active": "Aktiv",
       "waiting_for_pairing": "Wartet auf Kopplung",
@@ -537,7 +548,8 @@
     "webdav_error": "Der WebDAV-Server hat mit Fehler {{status}} geantwortet.",
     "webdav_bad_listing": "Der WebDAV-Server hat eine Ordnerliste geschickt, die nicht lesbar ist.",
     "webdav_pack_not_found": "{{name}} ist nicht mehr im WebDAV-Ordner.",
-    "group_not_found": "Eine gewählte Gruppe gibt es nicht mehr."
+    "group_not_found": "Eine gewählte Gruppe gibt es nicht mehr.",
+    "audio_output_not_found": "Diese Kopfhörer kennt das Tablet nicht mehr."
   },
   "pickers": {
     "thumbTitle": "Vorschaubild für „{{title}}“",

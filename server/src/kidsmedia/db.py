@@ -236,6 +236,24 @@ devices = Table(
     Column("max_volume_percent", Integer),
 )
 
+# Headphones and Bluetooth outputs a tablet has played through (SPEC §5.1), each with an
+# optional volume cap of its own. The built-in speaker has no row: it uses the tablet's cap.
+audio_outputs = Table(
+    "audio_outputs",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("device_id", Integer, ForeignKey("devices.id", ondelete="CASCADE"), nullable=False),
+    # Stable id from the tablet: "wired", "bt:<address>", "usb:<product name>".
+    Column("key", String, nullable=False),
+    Column("kind", String, nullable=False),  # bluetooth | wired | usb
+    Column("name", String, nullable=False),  # the product name Android reports, may be ""
+    # NULL = same cap as the tablet (its speaker); 100 = no cap.
+    Column("max_volume_percent", Integer),
+    Column("first_seen_at", DateTime, nullable=False),
+    Column("last_seen_at", DateTime, nullable=False),
+    UniqueConstraint("device_id", "key"),
+)
+
 pairing_codes = Table(
     "pairing_codes",
     metadata,

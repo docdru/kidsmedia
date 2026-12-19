@@ -48,6 +48,7 @@ import app.kidsmedia.R
 import app.kidsmedia.data.AppRelease
 import app.kidsmedia.data.DeviceMe
 import app.kidsmedia.data.Pin
+import app.kidsmedia.playback.AudioOutput
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -197,11 +198,26 @@ fun SetPinScreen(error: PinError?, onSet: (String, String) -> Unit, onCancel: ((
     )
 }
 
+/** The output media plays through now (null = speaker) and its cap in % (null = none). */
+data class VolumeNow(val output: AudioOutput?, val percent: Int?)
+
+@Composable
+private fun outputLabel(output: AudioOutput): String = output.name.ifBlank {
+    stringResource(
+        when (output.kind) {
+            AudioOutput.BLUETOOTH -> R.string.settings_output_bluetooth
+            AudioOutput.USB -> R.string.settings_output_usb
+            else -> R.string.settings_output_wired
+        }
+    )
+}
+
 /** Behind the parent gate (SPEC §8.5). */
 @Composable
 fun SettingsScreen(
     serverUrl: String,
     device: DeviceMe?,
+    volume: VolumeNow,
     update: UpdateState,
     onCheckUpdate: () -> Unit,
     onInstall: (AppRelease) -> Unit,
@@ -224,8 +240,14 @@ fun SettingsScreen(
                 HorizontalDivider()
                 InfoRow(
                     stringResource(R.string.settings_max_volume),
-                    device?.maxVolumePercent?.let { stringResource(R.string.settings_max_volume_percent, it) }
-                        ?: stringResource(R.string.settings_max_volume_none)
+                    stringResource(
+                        R.string.settings_max_volume_on,
+                        volume.percent?.takeIf {
+                            it < 100
+                        }?.let { stringResource(R.string.settings_max_volume_percent, it) }
+                            ?: stringResource(R.string.settings_max_volume_none),
+                        volume.output?.let { outputLabel(it) } ?: stringResource(R.string.settings_output_speaker)
+                    )
                 )
                 HorizontalDivider()
                 InfoRow(stringResource(R.string.settings_version), BuildConfig.VERSION_NAME)
