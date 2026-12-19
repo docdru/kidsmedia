@@ -87,8 +87,13 @@ data class LibraryGroup(
 data class Library(
     @SerialName("server_time") val serverTime: String,
     val groups: List<LibraryGroup>,
-    /** This tablet's volume cap in % of the maximum, null = none (set in the admin). */
+    /**
+     * This tablet's volume cap in % of the maximum, null = none (set in the admin). It holds
+     * for the speaker and every output not in [audioOutputs].
+     */
     @SerialName("max_volume_percent") val maxVolumePercent: Int? = null,
+    /** Headphones and Bluetooth devices with a cap of their own (SPEC §5.1). */
+    @SerialName("audio_outputs") val audioOutputs: List<OutputCap> = emptyList(),
     /** The gem balance (SPEC §16.3). Older servers send none: no gems, nothing shown. */
     val gems: Gems = Gems(),
     /** A running "allow now" (SPEC §3.6), null = none. Older servers send none. */
@@ -166,8 +171,20 @@ data class DeviceMe(
     val name: String,
     @SerialName("profile_id") val profileId: Int,
     @SerialName("time_zone") val timeZone: String = "",
-    @SerialName("max_volume_percent") val maxVolumePercent: Int? = null
+    @SerialName("max_volume_percent") val maxVolumePercent: Int? = null,
+    @SerialName("audio_outputs") val audioOutputs: List<OutputCap> = emptyList()
 )
+
+/** The cap of one output (SPEC §5.1); 100 = no cap on it. */
+@Serializable
+data class OutputCap(val key: String, @SerialName("max_volume_percent") val maxVolumePercent: Int)
+
+/** Headphones or a Bluetooth device the tablet plays through (`POST /api/audio-outputs`). */
+@Serializable
+data class AudioOutputReport(val key: String, val kind: String, val name: String)
+
+@Serializable
+data class AudioOutputCaps(@SerialName("audio_outputs") val audioOutputs: List<OutputCap> = emptyList())
 
 /** Latest app on the server (SPEC §4.3 self-update). */
 @Serializable

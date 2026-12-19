@@ -82,6 +82,9 @@ class KidsApi(private val client: OkHttpClient, private val credentials: Credent
 
     suspend fun me(): DeviceMe = call(Request.Builder().url(url("/api/me")).get().build(), DeviceMe.serializer())
 
+    suspend fun reportAudioOutput(report: AudioOutputReport): AudioOutputCaps =
+        call(post(url("/api/audio-outputs"), report), AudioOutputCaps.serializer())
+
     suspend fun library(): Library =
         call(Request.Builder().url(url("/api/library")).get().build(), Library.serializer())
 

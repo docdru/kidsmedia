@@ -221,6 +221,73 @@
         "title": "ApplyThumb",
         "type": "object"
       },
+      "AudioOutputOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "bluetooth",
+              "wired",
+              "usb"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "format": "date-time",
+            "title": "Last Seen At",
+            "type": "string"
+          },
+          "max_volume_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Volume Percent"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "kind",
+          "name",
+          "max_volume_percent",
+          "last_seen_at"
+        ],
+        "title": "AudioOutputOut",
+        "type": "object"
+      },
+      "AudioOutputsOut": {
+        "properties": {
+          "audio_outputs": {
+            "items": {
+              "$ref": "#/components/schemas/OutputCap"
+            },
+            "title": "Audio Outputs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "audio_outputs"
+        ],
+        "title": "AudioOutputsOut",
+        "type": "object"
+      },
       "AuthConfig": {
         "description": "What the login page offers (SPEC §7.1).",
         "properties": {
@@ -624,6 +691,14 @@
               }
             ],
             "title": "App Version"
+          },
+          "audio_outputs": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/AudioOutputOut"
+            },
+            "title": "Audio Outputs",
+            "type": "array"
           },
           "created_at": {
             "format": "date-time",
@@ -2410,6 +2485,14 @@
       },
       "Library": {
         "properties": {
+          "audio_outputs": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/OutputCap"
+            },
+            "title": "Audio Outputs",
+            "type": "array"
+          },
           "boost": {
             "anyOf": [
               {
@@ -2780,6 +2863,14 @@
       },
       "MeOut": {
         "properties": {
+          "audio_outputs": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/OutputCap"
+            },
+            "title": "Audio Outputs",
+            "type": "array"
+          },
           "device_id": {
             "title": "Device Id",
             "type": "integer"
@@ -3070,6 +3161,25 @@
           "seconds"
         ],
         "title": "OfflineEvent",
+        "type": "object"
+      },
+      "OutputCap": {
+        "description": "What the tablet needs: an output's cap. Only outputs with a cap of their own.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "max_volume_percent": {
+            "title": "Max Volume Percent",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "max_volume_percent"
+        ],
+        "title": "OutputCap",
         "type": "object"
       },
       "Pack": {
@@ -6104,6 +6214,60 @@
         ],
         "title": "WorldTexts",
         "type": "object"
+      },
+      "kidsmedia__routes__device_api__AudioOutputIn": {
+        "properties": {
+          "key": {
+            "maxLength": 120,
+            "minLength": 1,
+            "pattern": "^(wired|(bt|usb):.+)$",
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "bluetooth",
+              "wired",
+              "usb"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "kind"
+        ],
+        "title": "AudioOutputIn",
+        "type": "object"
+      },
+      "kidsmedia__routes__devices__AudioOutputIn": {
+        "properties": {
+          "max_volume_percent": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 5.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Volume Percent"
+          }
+        },
+        "required": [
+          "max_volume_percent"
+        ],
+        "title": "AudioOutputIn",
+        "type": "object"
       }
     }
   },
@@ -6846,6 +7010,118 @@
           }
         },
         "summary": "Update Device",
+        "tags": [
+          "admin: devices"
+        ]
+      }
+    },
+    "/api/admin/devices/{device_id}/audio-outputs/{output_id}": {
+      "delete": {
+        "description": "Forget an output. If the tablet plays through it again it comes back, with the\ntablet's cap.",
+        "operationId": "forget_audio_output_api_admin_devices__device_id__audio_outputs__output_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "title": "Device Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "output_id",
+            "required": true,
+            "schema": {
+              "title": "Output Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Forget Audio Output",
+        "tags": [
+          "admin: devices"
+        ]
+      },
+      "patch": {
+        "description": "Give headphones or a Bluetooth device a cap of its own (§5.1). The tablet picks it\nup like the tablet's cap, with its next library refresh.",
+        "operationId": "update_audio_output_api_admin_devices__device_id__audio_outputs__output_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "title": "Device Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "output_id",
+            "required": true,
+            "schema": {
+              "title": "Output Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/kidsmedia__routes__devices__AudioOutputIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Audio Output",
         "tags": [
           "admin: devices"
         ]
@@ -9521,6 +9797,48 @@
         "summary": "Device Latest",
         "tags": [
           "app update"
+        ]
+      }
+    },
+    "/api/audio-outputs": {
+      "post": {
+        "description": "The tablet plays through headphones or a Bluetooth device (§5.1): remember it, so\nthe parent can give it a cap of its own in the admin. Answers the current caps.",
+        "operationId": "report_audio_output_api_audio_outputs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/kidsmedia__routes__device_api__AudioOutputIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AudioOutputsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Report Audio Output",
+        "tags": [
+          "device"
         ]
       }
     },

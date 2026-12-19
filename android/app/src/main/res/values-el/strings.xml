@@ -74,6 +74,11 @@
     <string name="settings_max_volume">Μέγιστη ένταση</string>
     <string name="settings_max_volume_percent">%1$d %%</string>
     <string name="settings_max_volume_none">Χωρίς όριο</string>
+    <string name="settings_max_volume_on">%1$s · %2$s</string>
+    <string name="settings_output_speaker">Ηχείο</string>
+    <string name="settings_output_bluetooth">Συσκευή Bluetooth</string>
+    <string name="settings_output_wired">Ενσύρματα ακουστικά</string>
+    <string name="settings_output_usb">Ακουστικά USB</string>
     <string name="settings_language">Γλώσσα</string>
     <string name="settings_change_pin">Αλλαγή PIN</string>
     <string name="settings_unpair">Νέα σύζευξη</string>

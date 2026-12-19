@@ -467,9 +467,20 @@
     "enterCode": "Enter this code in the app on the tablet:",
     "code": "Pairing code",
     "expiresIn": "Valid for {{time}}",
-    "maxVolume": "Max volume",
+    "maxVolume": "Max volume (speaker)",
     "noVolumeLimit": "No limit",
-    "volumeHint": "Caps the tablet's media volume, for speaker and headphones. Applies within about a minute.",
+    "volumeHint": "Caps the tablet's media volume on its speaker, and on headphones without a setting of their own. Applies within about a minute.",
+    "outputs": "Headphones and Bluetooth",
+    "likeSpeaker": "Same as speaker",
+    "outputLastUsed": "last used {{when}}",
+    "forgetOutput": "Forget",
+    "confirmForgetOutput": "Forget \"{{name}}\"? If the tablet plays through it again, it shows up here again with the speaker's limit.",
+    "outputsHint": "Headphones and Bluetooth devices appear here once the tablet has played through them. Kids' headphones often limit the volume themselves, so they can get a higher limit or none.",
+    "outputKind": {
+      "bluetooth": "Bluetooth device",
+      "wired": "Wired headphones",
+      "usb": "USB headphones"
+    },
     "status": {
       "active": "Active",
       "waiting_for_pairing": "Waiting for pairing",
@@ -537,7 +548,8 @@
     "webdav_error": "The WebDAV server answered with error {{status}}.",
     "webdav_bad_listing": "The WebDAV server sent a folder listing that can't be read.",
     "webdav_pack_not_found": "{{name}} is no longer in the WebDAV folder.",
-    "group_not_found": "A selected group no longer exists."
+    "group_not_found": "A selected group no longer exists.",
+    "audio_output_not_found": "These headphones are no longer known to the tablet."
   },
   "pickers": {
     "thumbTitle": "Thumbnail for \"{{title}}\"",

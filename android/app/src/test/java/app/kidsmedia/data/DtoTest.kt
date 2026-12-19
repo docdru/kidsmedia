@@ -90,4 +90,25 @@ class DtoTest {
         assertEquals("gems", answer.reason)
         assertEquals(2, answer.params.int("need"))
     }
+
+    @Test
+    fun theLibraryCarriesCapsPerOutput() {
+        assertTrue(ApiJson.decodeFromString(Library.serializer(), oldLibrary).audioOutputs.isEmpty())
+        val library =
+            ApiJson.decodeFromString(
+                Library.serializer(),
+                """
+                {"server_time":"2026-11-07T14:20:00+01:00","groups":[],"max_volume_percent":40,
+                 "audio_outputs":[{"key":"bt:XX:XX:XX:XX:12:34","max_volume_percent":100}]}
+                """.trimIndent()
+            )
+        assertEquals(listOf(OutputCap("bt:XX:XX:XX:XX:12:34", 100)), library.audioOutputs)
+    }
+
+    @Test
+    fun storedCapsSurviveBadData() {
+        assertEquals(mapOf("wired" to 70), decodeCaps("""[{"key":"wired","max_volume_percent":70}]"""))
+        assertTrue(decodeCaps(null).isEmpty())
+        assertTrue(decodeCaps("not json").isEmpty())
+    }
 }

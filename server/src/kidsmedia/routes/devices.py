@@ -7,8 +7,9 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy import Connection, Row, delete, insert, select, update
 
+from kidsmedia.audio_outputs import AudioOutputOut, list_outputs
 from kidsmedia.clock import Clock, from_db, to_db
-from kidsmedia.db import devices, insert_id, pairing_codes
+from kidsmedia.db import audio_outputs, devices, insert_id, pairing_codes
 from kidsmedia.deps import Admin, get_clock, get_conn, require_admin, require_admin_csrf
 from kidsmedia.errors import ApiError
 from kidsmedia.security import new_pairing_code
@@ -42,7 +43,14 @@ class DeviceOut(BaseModel):
     paired_at: datetime | None
     last_seen_at: datetime | None
     max_volume_percent: int | None = None
+    # Headphones and Bluetooth devices the tablet has played through, newest first.
+    audio_outputs: list[AudioOutputOut] = []
     pairing: Pairing | None = None
+
+
+class AudioOutputIn(BaseModel):
+    # This output's cap: 5-100 (100 = no cap), null = same as the tablet's speaker.
+    max_volume_percent: int | None = Field(ge=MIN_VOLUME_PERCENT, le=100)
 
 
 def _status(row: Row[Any]) -> str:
@@ -70,6 +78,7 @@ def load_device(conn: Connection, device_id: int, clock: Clock) -> DeviceOut:
         paired_at=from_db(row.paired_at) if row.paired_at else None,
         last_seen_at=from_db(row.last_seen_at) if row.last_seen_at else None,
         max_volume_percent=row.max_volume_percent,
+        audio_outputs=list_outputs(conn, device_id),
         pairing=Pairing(code=code.code, expires_at=from_db(code.expires_at)) if code else None,
     )
 
@@ -155,6 +164,53 @@ def update_device(
         values["max_volume_percent"] = body.max_volume_percent
     if values:
         conn.execute(update(devices).where(devices.c.id == device_id).values(**values))
+    return load_device(conn, device_id, clock)
+
+
+def _output_where(device_id: int, output_id: int) -> Any:
+    return (audio_outputs.c.device_id == device_id) & (audio_outputs.c.id == output_id)
+
+
+def _require_output(conn: Connection, device_id: int, output_id: int) -> None:
+    if conn.execute(select(audio_outputs.c.id).where(_output_where(device_id, output_id))).first():
+        return
+    raise ApiError(404, "audio_output_not_found", output_id=output_id)
+
+
+@router.patch("/{device_id}/audio-outputs/{output_id}", response_model=DeviceOut)
+def update_audio_output(
+    device_id: int,
+    output_id: int,
+    body: AudioOutputIn,
+    _: Admin = Depends(require_admin_csrf),
+    conn: Connection = Depends(get_conn, scope="function"),
+    clock: Clock = Depends(get_clock),
+) -> DeviceOut:
+    """Give headphones or a Bluetooth device a cap of its own (§5.1). The tablet picks it
+    up like the tablet's cap, with its next library refresh."""
+    load_device(conn, device_id, clock)
+    _require_output(conn, device_id, output_id)
+    conn.execute(
+        update(audio_outputs)
+        .where(_output_where(device_id, output_id))
+        .values(max_volume_percent=body.max_volume_percent)
+    )
+    return load_device(conn, device_id, clock)
+
+
+@router.delete("/{device_id}/audio-outputs/{output_id}", response_model=DeviceOut)
+def forget_audio_output(
+    device_id: int,
+    output_id: int,
+    _: Admin = Depends(require_admin_csrf),
+    conn: Connection = Depends(get_conn, scope="function"),
+    clock: Clock = Depends(get_clock),
+) -> DeviceOut:
+    """Forget an output. If the tablet plays through it again it comes back, with the
+    tablet's cap."""
+    load_device(conn, device_id, clock)
+    _require_output(conn, device_id, output_id)
+    conn.execute(delete(audio_outputs).where(_output_where(device_id, output_id)))
     return load_device(conn, device_id, clock)
 
 
