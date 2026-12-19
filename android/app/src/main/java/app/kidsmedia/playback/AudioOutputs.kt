@@ -48,16 +48,17 @@ object AudioOutputs {
     /** The output media plays through now, or null for the built-in speaker. */
     fun active(devices: List<OutputDevice>): AudioOutput? {
         val device = ORDER.firstNotNullOfOrNull { type -> devices.firstOrNull { it.type == type } } ?: return null
-        val name = device.productName.trim().take(AudioOutput.MAX_NAME)
+        val product = device.productName.trim()
+        val name = product.take(AudioOutput.MAX_NAME)
         return when (device.type) {
             in BLUETOOTH_TYPES ->
                 AudioOutput(
-                    key("bt:", device.address.trim().ifEmpty { name }.ifEmpty { "unknown" }),
+                    key("bt:", device.address.trim().ifEmpty { product }.ifEmpty { "unknown" }),
                     AudioOutput.BLUETOOTH,
                     name
                 )
             in WIRED_TYPES -> AudioOutput(AudioOutput.WIRED, AudioOutput.WIRED, name)
-            else -> AudioOutput(key("usb:", name.ifEmpty { "device" }), AudioOutput.USB, name)
+            else -> AudioOutput(key("usb:", product.ifEmpty { "device" }), AudioOutput.USB, name)
         }
     }
 
