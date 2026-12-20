@@ -181,6 +181,8 @@ def test_audio_output_report_is_validated_and_bounded(
         {"key": "bt:", "kind": "bluetooth"},
         {"key": "bt:x", "kind": "hdmi"},
         {"key": "bt:" + "x" * 200, "kind": "bluetooth"},
+        {"key": "bt:x", "kind": "wired"},  # kind must match the key's prefix
+        {"key": "wired", "kind": "usb"},
     ):
         assert admin.post("/api/audio-outputs", json=bad, headers=auth).status_code == 422, bad
     assert (
@@ -201,3 +203,21 @@ def test_audio_output_report_is_validated_and_bounded(
     keys = {o["key"] for o in admin.get("/api/admin/devices").json()[0]["audio_outputs"]}
     assert "bt:new" in keys and "bt:0" in keys and second["key"] not in keys
     assert len(keys) == MAX_OUTPUTS_PER_DEVICE
+
+
+def test_audio_outputs_full_of_caps_refuse_a_new_one(admin: TestClient, device_token: str) -> None:
+    """§5.1: when every remembered output has a cap of its own, none is dropped for a new
+    one: 409 with the limit. A known output can still report itself."""
+    auth = bearer(device_token)
+    device_id = admin.get("/api/me", headers=auth).json()["device_id"]
+    for i in range(MAX_OUTPUTS_PER_DEVICE):
+        admin.post("/api/audio-outputs", json={"key": f"usb:{i}", "kind": "usb"}, headers=auth)
+    base = f"/api/admin/devices/{device_id}/audio-outputs"
+    for o in admin.get("/api/admin/devices").json()[0]["audio_outputs"]:
+        admin.patch(f"{base}/{o['id']}", json={"max_volume_percent": 70})
+    r = admin.post("/api/audio-outputs", json={"key": "usb:new", "kind": "usb"}, headers=auth)
+    assert r.status_code == 409
+    assert r.json()["reason"] == "too_many_audio_outputs"
+    assert r.json()["params"] == {"limit": MAX_OUTPUTS_PER_DEVICE}
+    r = admin.post("/api/audio-outputs", json={"key": "usb:0", "kind": "usb"}, headers=auth)
+    assert r.status_code == 200

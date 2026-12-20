@@ -25,6 +25,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 
 /** Process-wide objects shared by the UI and the playback service. */
@@ -41,21 +43,25 @@ class Graph(val app: Application) {
     val speech = SpeechCache(app, http, api)
 
     private var reportedOutput: AudioOutput? = null
+    private val reporting = Mutex()
 
     /**
      * Tell the server about the headphones or Bluetooth device media plays through, so the
      * parent can give them a cap of their own (SPEC §5.1). Once per output and process;
-     * a failed report is tried again with the next library refresh.
+     * a failed report is tried again with the next library refresh. One at a time: the
+     * output watcher and the library refresh may both call this.
      */
     suspend fun reportAudioOutput() {
-        val output = volume.output.value ?: return
-        if (output == reportedOutput || prefs.pairing.value == null) return
-        try {
-            val caps = api.reportAudioOutput(AudioOutputReport(output.key, output.kind, output.name))
-            reportedOutput = output
-            prefs.saveOutputCaps(caps.audioOutputs)
-        } catch (e: IOException) {
-            Log.w("kidsmedia", "audio output: $e")
+        reporting.withLock {
+            val output = volume.output.value ?: return
+            if (output == reportedOutput || prefs.pairing.value == null) return
+            try {
+                val caps = api.reportAudioOutput(AudioOutputReport(output.key, output.kind, output.name))
+                reportedOutput = output
+                prefs.saveOutputCaps(caps.audioOutputs)
+            } catch (e: IOException) {
+                Log.w("kidsmedia", "audio output: $e")
+            }
         }
     }
 }

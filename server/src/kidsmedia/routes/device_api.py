@@ -9,8 +9,9 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
-from sqlalchemy import Connection, delete, insert, select, update
+from pydantic import BaseModel, Field, model_validator
+from sqlalchemy import Connection, delete, select, update
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from kidsmedia.audio_outputs import MAX_OUTPUTS_PER_DEVICE, OutputCap, OutputKind, output_caps
 from kidsmedia.clock import Clock, to_db
@@ -267,6 +268,14 @@ class AudioOutputIn(BaseModel):
     kind: OutputKind
     name: str = Field(default="", max_length=80)
 
+    @model_validator(mode="after")
+    def kind_matches_key(self) -> "AudioOutputIn":
+        # The key's prefix says what it is; a kind that disagrees would mislabel it.
+        expected = {"bt": "bluetooth", "usb": "usb"}.get(self.key.split(":", 1)[0], "wired")
+        if self.kind != expected:
+            raise ValueError(f"kind must be {expected} for this key")
+        return self
+
 
 class AudioOutputsOut(BaseModel):
     audio_outputs: list[OutputCap]
@@ -283,14 +292,12 @@ def report_audio_output(
     the parent can give it a cap of its own in the admin. Answers the current caps."""
     now = to_db(clock.now())
     name = body.name.strip()
-    where = (audio_outputs.c.device_id == device.id) & (audio_outputs.c.key == body.key)
-    existing = conn.execute(select(audio_outputs.c.id).where(where)).first()
-    if existing is not None:
-        values: dict[str, object] = {"last_seen_at": now, "kind": body.kind}
-        if name:
-            values["name"] = name
-        conn.execute(update(audio_outputs).where(where).values(**values))
-    else:
+    exists = conn.execute(
+        select(audio_outputs.c.id).where(
+            audio_outputs.c.device_id == device.id, audio_outputs.c.key == body.key
+        )
+    ).first()
+    if exists is None:
         known = conn.execute(
             select(audio_outputs.c.id, audio_outputs.c.max_volume_percent)
             .where(audio_outputs.c.device_id == device.id)
@@ -301,16 +308,22 @@ def report_audio_output(
             if not spare:
                 raise ApiError(409, "too_many_audio_outputs", limit=MAX_OUTPUTS_PER_DEVICE)
             conn.execute(delete(audio_outputs).where(audio_outputs.c.id == spare[0]))
-        conn.execute(
-            insert(audio_outputs).values(
-                device_id=device.id,
-                key=body.key,
-                kind=body.kind,
-                name=name,
-                first_seen_at=now,
-                last_seen_at=now,
-            )
+    # An upsert, so two reports of the same output at once can't collide on the key.
+    seen: dict[str, object] = {"last_seen_at": now, "kind": body.kind}
+    if name:
+        seen["name"] = name  # an empty name keeps the one already known
+    conn.execute(
+        sqlite_insert(audio_outputs)
+        .values(
+            device_id=device.id,
+            key=body.key,
+            kind=body.kind,
+            name=name,
+            first_seen_at=now,
+            last_seen_at=now,
         )
+        .on_conflict_do_update(index_elements=["device_id", "key"], set_=seen)
+    )
     return AudioOutputsOut(audio_outputs=output_caps(conn, device.id))
 
 
