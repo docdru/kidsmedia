@@ -54,8 +54,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -209,6 +212,12 @@ class AppViewModel(private val graph: Graph) : ViewModel() {
     private val _device = MutableStateFlow<DeviceMe?>(null)
     val device: StateFlow<DeviceMe?> = _device.asStateFlow()
 
+    /** For the parent settings: where media plays now and the cap that holds there (§5.1). */
+    val volumeNow: StateFlow<VolumeNow> =
+        combine(graph.volume.output, graph.prefs.volumePolicy) { output, policy ->
+            VolumeNow(output, policy.percentFor(output))
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, VolumeNow(null, null))
+
     /** Refresh the library now and every minute while the UI is visible. */
     fun startPolling() {
         poller?.cancel()
@@ -270,7 +279,8 @@ class AppViewModel(private val graph: Graph) : ViewModel() {
             _gems.value = library.gems
             _offline.value = false
             checkGemNews(library.gems)
-            graph.prefs.saveMaxVolume(library.maxVolumePercent)
+            graph.prefs.saveVolume(library.maxVolumePercent, library.audioOutputs)
+            graph.reportAudioOutput()
             // Offline mode (M7): send queued plays, refresh the snapshot and the copies.
             viewModelScope.launch {
                 runCatching { graph.offline.sync(library) }.onFailure { Log.w("kidsmedia", "offline sync: $it") }

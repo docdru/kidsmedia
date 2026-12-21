@@ -7,28 +7,37 @@ import android.content.IntentFilter
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * Keeps the media volume at or below the cap the parent set for this tablet in the
- * admin (SPEC §4.3, `max_volume_percent`). It clamps Android's own music stream rather
- * than scaling the player, so the system slider shows the real level and the cap holds
- * for the speaker and for headphones (Android keeps a level per output).
+ * Keeps the media volume at or below the cap the parent set in the admin (SPEC §4.3):
+ * the tablet's `max_volume_percent` for the speaker, and a cap of their own for
+ * headphones or a Bluetooth device when the parent gave them one (§5.1). It clamps
+ * Android's own music stream rather than scaling the player, so the system slider shows
+ * the real level (Android keeps a level per output).
  *
  * Clamped when the cap changes, when the volume changes (the system's volume broadcast),
  * when the output changes (headphones plugged in) and once a second while the playback
  * service runs, as a backstop. It only works while the app's process is alive; with
  * screen pinning that is all the time the tablet is in use.
  */
-class VolumeLimiter(private val context: Context, private val percent: StateFlow<Int?>) {
+class VolumeLimiter(private val context: Context, private val policy: StateFlow<VolumePolicy>) {
     private val audio = context.getSystemService(AudioManager::class.java)
     private var started = false
+
+    private val _output = MutableStateFlow<AudioOutput?>(null)
+
+    /** Headphones or Bluetooth device media plays through now; null = the speaker. */
+    val output: StateFlow<AudioOutput?> = _output.asStateFlow()
 
     private val volumeChanged =
         object : BroadcastReceiver() {
@@ -53,11 +62,24 @@ class VolumeLimiter(private val context: Context, private val percent: StateFlow
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
         audio.registerAudioDeviceCallback(outputChanged, Handler(Looper.getMainLooper()))
-        scope.launch { percent.collect { enforce() } }
+        scope.launch { policy.collect { enforce() } }
     }
 
+    private fun currentOutput(): AudioOutput? {
+        val devices =
+            audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map {
+                // The address needs API 28; before that the product name identifies it.
+                val address = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) it.address.orEmpty() else ""
+                OutputDevice(it.type, address, it.productName?.toString().orEmpty())
+            }
+        return AudioOutputs.active(devices).also { _output.value = it }
+    }
+
+    /** The cap in % for the output media plays through now (null = none). */
+    fun percentNow(): Int? = policy.value.percentFor(currentOutput())
+
     private fun cap(): Int? =
-        if (audio.isVolumeFixed) null else capIndex(audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC), percent.value)
+        if (audio.isVolumeFixed) null else capIndex(audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC), percentNow())
 
     /** True when "volume up" would go over the cap, so the app can swallow the key. */
     fun atCap(): Boolean = cap()?.let { audio.getStreamVolume(AudioManager.STREAM_MUSIC) >= it } ?: false

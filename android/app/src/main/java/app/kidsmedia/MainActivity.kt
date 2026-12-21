@@ -171,6 +171,7 @@ private fun App(vm: AppViewModel, speaker: Speaker) {
     val pinHash by vm.pinHash.collectAsStateWithLifecycle()
     val pinError by vm.pinError.collectAsStateWithLifecycle()
     val device by vm.device.collectAsStateWithLifecycle()
+    val volumeNow by vm.volumeNow.collectAsStateWithLifecycle()
     val update by vm.update.collectAsStateWithLifecycle()
     val activities by vm.activities.collectAsStateWithLifecycle()
     val speaking by speaker.speaking.collectAsStateWithLifecycle()
@@ -223,6 +224,7 @@ private fun App(vm: AppViewModel, speaker: Speaker) {
             SettingsScreen(
                 paired.baseUrl,
                 device,
+                volumeNow,
                 update,
                 vm::checkForUpdate,
                 vm::installUpdate,

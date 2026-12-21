@@ -9,12 +9,14 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import Connection, delete, select, update
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
+from kidsmedia.audio_outputs import MAX_OUTPUTS_PER_DEVICE, OutputCap, OutputKind, output_caps
 from kidsmedia.clock import Clock, to_db
 from kidsmedia.config import Settings
-from kidsmedia.db import devices, groups, media, pairing_codes, plays, positions
+from kidsmedia.db import audio_outputs, devices, groups, media, pairing_codes, plays, positions
 from kidsmedia.deps import (
     Device,
     Viewer,
@@ -60,6 +62,8 @@ class MeOut(BaseModel):
     server_time: datetime
     time_zone: str
     max_volume_percent: int | None = None
+    # Headphones and Bluetooth devices with a cap of their own (§5.1).
+    audio_outputs: list[OutputCap] = []
 
 
 class LibraryItem(BaseModel):
@@ -110,8 +114,11 @@ class Library(BaseModel):
     groups: list[LibraryGroup]
     gems: Gems
     boost: LibraryBoost | None = None
-    # This tablet's volume cap (% of the media stream's maximum), null = none.
+    # This tablet's volume cap (% of the media stream's maximum), null = none. It holds
+    # for the speaker and for every output not in `audio_outputs`.
     max_volume_percent: int | None = None
+    # Headphones and Bluetooth devices with a cap of their own (§5.1).
+    audio_outputs: list[OutputCap] = []
 
 
 def _pair_limiter(request: Request) -> RateLimiter:
@@ -161,6 +168,7 @@ def pair(
 @router.get("/me", response_model=MeOut)
 def me(
     device: Device = Depends(require_device),
+    conn: Connection = Depends(get_conn, scope="function"),
     clock: Clock = Depends(get_clock),
     settings: Settings = Depends(get_settings),
 ) -> MeOut:
@@ -171,6 +179,7 @@ def me(
         server_time=clock.local(settings.zone),
         time_zone=settings.tz,
         max_volume_percent=device.max_volume_percent,
+        audio_outputs=output_caps(conn, device.id),
     )
 
 
@@ -242,6 +251,7 @@ def library(
             news_id=latest_admin_id(conn, device.profile_id),
         ),
         max_volume_percent=device.max_volume_percent,
+        audio_outputs=output_caps(conn, device.id),
         boost=None
         if ev.boost is None
         else LibraryBoost(
@@ -250,6 +260,71 @@ def library(
             group_ids=sorted(ev.boost.group_ids),
         ),
     )
+
+
+class AudioOutputIn(BaseModel):
+    # "wired", "bt:<address>" or "usb:<product name>", as the tablet builds it (§5.1).
+    key: str = Field(min_length=1, max_length=120, pattern=r"^(wired|(bt|usb):.+)$")
+    kind: OutputKind
+    name: str = Field(default="", max_length=80)
+
+    @model_validator(mode="after")
+    def kind_matches_key(self) -> "AudioOutputIn":
+        # The key's prefix says what it is; a kind that disagrees would mislabel it.
+        expected = {"bt": "bluetooth", "usb": "usb"}.get(self.key.split(":", 1)[0], "wired")
+        if self.kind != expected:
+            raise ValueError(f"kind must be {expected} for this key")
+        return self
+
+
+class AudioOutputsOut(BaseModel):
+    audio_outputs: list[OutputCap]
+
+
+@router.post("/audio-outputs", response_model=AudioOutputsOut)
+def report_audio_output(
+    body: AudioOutputIn,
+    device: Device = Depends(require_device),
+    conn: Connection = Depends(get_conn, scope="function"),
+    clock: Clock = Depends(get_clock),
+) -> AudioOutputsOut:
+    """The tablet plays through headphones or a Bluetooth device (§5.1): remember it, so
+    the parent can give it a cap of its own in the admin. Answers the current caps."""
+    now = to_db(clock.now())
+    name = body.name.strip()
+    exists = conn.execute(
+        select(audio_outputs.c.id).where(
+            audio_outputs.c.device_id == device.id, audio_outputs.c.key == body.key
+        )
+    ).first()
+    if exists is None:
+        known = conn.execute(
+            select(audio_outputs.c.id, audio_outputs.c.max_volume_percent)
+            .where(audio_outputs.c.device_id == device.id)
+            .order_by(audio_outputs.c.last_seen_at, audio_outputs.c.id)
+        ).all()
+        if len(known) >= MAX_OUTPUTS_PER_DEVICE:
+            spare = [row.id for row in known if row.max_volume_percent is None]
+            if not spare:
+                raise ApiError(409, "too_many_audio_outputs", limit=MAX_OUTPUTS_PER_DEVICE)
+            conn.execute(delete(audio_outputs).where(audio_outputs.c.id == spare[0]))
+    # An upsert, so two reports of the same output at once can't collide on the key.
+    seen: dict[str, object] = {"last_seen_at": now, "kind": body.kind}
+    if name:
+        seen["name"] = name  # an empty name keeps the one already known
+    conn.execute(
+        sqlite_insert(audio_outputs)
+        .values(
+            device_id=device.id,
+            key=body.key,
+            kind=body.kind,
+            name=name,
+            first_seen_at=now,
+            last_seen_at=now,
+        )
+        .on_conflict_do_update(index_elements=["device_id", "key"], set_=seen)
+    )
+    return AudioOutputsOut(audio_outputs=output_caps(conn, device.id))
 
 
 def _serve(settings: Settings, internal: str, path: str, media_type: str, cache: str) -> Response:
