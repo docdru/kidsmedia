@@ -41,7 +41,7 @@ jobs:
         provider: [mistral, anthropic]
     steps:
       # No checkout: the action reads everything through the API.
-      - uses: docdru/ai-review@526f9340fcb86535662b925aceaa8a3f5e8e8bba # v1.3.1
+      - uses: docdru/ai-review@82edfd4363168a419154bd5d1c89c211d2e670b8 # v1.4.0
         with:
           provider: ${{ matrix.provider }}
           mistral-api-key: ${{ secrets.MISTRAL_API_KEY }}
