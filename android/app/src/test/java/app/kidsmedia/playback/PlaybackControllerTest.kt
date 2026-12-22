@@ -25,13 +25,14 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * Auto-advance with the screen off (SPEC §5.3): the player must keep running while
- * `/play/start` is asked for the next file, or the tablet falls asleep in between.
+ * Playback with the tablet asleep (SPEC §4.3, §5.3): the player must keep running while
+ * `/play/start` is asked for the next file, or the tablet falls asleep in between, and a
+ * paused file must continue after Android stopped the service.
  */
 class PlaybackControllerTest {
     private val server = MockWebServer()
     private lateinit var controller: PlaybackController
-    private val player = FakePlayer()
+    private var player = FakePlayer()
 
     private class FakeCredentials(override val baseUrl: String?, override val token: String?) : Credentials
 
@@ -43,6 +44,11 @@ class PlaybackControllerTest {
         @Volatile var volume = 1f
 
         @Volatile var playWhenReady = false
+
+        @Volatile var state = Player.STATE_IDLE
+
+        @Volatile var positionMs = 0L
+        var items: List<MediaItem> = emptyList()
 
         val proxy: Player =
             Proxy.newProxyInstance(Player::class.java.classLoader, arrayOf(Player::class.java)) { self, method, raw ->
@@ -62,8 +68,20 @@ class PlaybackControllerTest {
                         playWhenReady = false
                         calls += "pause"
                     }
+                    "prepare" -> {
+                        state = Player.STATE_READY
+                        calls += "prepare"
+                    }
+                    "setMediaItems" -> {
+                        items = (args[0] as List<*>).map { it as MediaItem }
+                        positionMs = args[2] as Long
+                    }
+                    "getPlaybackState" -> return@newProxyInstance state
+                    "getCurrentPosition" -> return@newProxyInstance positionMs
+                    "getCurrentMediaItem" -> return@newProxyInstance items.firstOrNull()
+                    "getPlayWhenReady" -> return@newProxyInstance playWhenReady
                     "seekTo" -> calls += "seekTo=${args.last()}"
-                    "isPlaying", "getPlayWhenReady" -> return@newProxyInstance playWhenReady
+                    "isPlaying" -> return@newProxyInstance playWhenReady && state == Player.STATE_READY
                     "equals" -> return@newProxyInstance (self === args[0])
                     "hashCode" -> return@newProxyInstance 1
                     "toString" -> return@newProxyInstance "FakePlayer"
@@ -93,11 +111,11 @@ class PlaybackControllerTest {
         val credentials = FakeCredentials(server.url("/").toString().trimEnd('/'), "secret-token")
         val api = KidsApi(buildHttpClient(credentials), credentials)
         controller = PlaybackController(api, CoroutineScope(Dispatchers.Unconfined), { System.nanoTime() / 1_000_000 })
-        controller.attach(
-            object : PlayerHost {
-                override fun playerFor(video: Boolean): Player = player.proxy
-            }
-        )
+        controller.attach(host())
+    }
+
+    private fun host() = object : PlayerHost {
+        override fun playerFor(video: Boolean): Player = player.proxy
     }
 
     @After
@@ -115,6 +133,7 @@ class PlaybackControllerTest {
         runBlocking { assertTrue(controller.play(group, 0)) }
         assertEquals("/api/play/start", server.takeRequest().path)
         player.calls.clear()
+        player.items = player.items.drop(1)
         val listener = checkNotNull(player.listener)
         listener.onMediaItemTransition(
             MediaItem.Builder().setMediaId("2").build(),
@@ -164,5 +183,96 @@ class PlaybackControllerTest {
         // Song one stays the session: nothing started for song two.
         assertNotNull(controller.nowPlaying.value)
         assertEquals(1, controller.nowPlaying.value?.item?.id)
+    }
+
+    /** Song one plays, then the child pauses it at 42 s. */
+    private fun playThenPause() {
+        server.enqueue(allowed("s1"))
+        runBlocking { assertTrue(controller.play(group, 0)) }
+        assertEquals("/api/play/start", server.takeRequest().path)
+        player.positionMs = 42_000
+        controller.togglePlay()
+        assertFalse(player.playWhenReady)
+        player.calls.clear()
+    }
+
+    /** Android stops the paused service with the screen off; opening the app starts a new one. */
+    private fun restartService() {
+        controller.detach()
+        player = FakePlayer()
+        controller.attach(host())
+    }
+
+    @Test
+    fun playContinuesAfterTheServiceWasStoppedDuringAPause() {
+        playThenPause()
+        restartService()
+
+        // Loaded where it was paused, but nothing plays or streams by itself.
+        assertEquals(listOf("1", "2"), player.items.map { it.mediaId })
+        assertEquals(42_000L, player.positionMs)
+        assertEquals(emptyList<String>(), player.calls.toList())
+
+        server.enqueue(MockResponse().setBody("""{"allowed":true}"""))
+        controller.togglePlay()
+        assertEquals(listOf("prepare", "play"), player.calls.toList())
+
+        // The same session goes on.
+        val beat = server.takeRequest()
+        assertEquals("/api/play/heartbeat", beat.path)
+        assertTrue(beat.body.readUtf8().contains("\"s1\""))
+        assertEquals(1, controller.nowPlaying.value?.item?.id)
+    }
+
+    @Test
+    fun playPreparesAPlayerWhoseConnectionBrokeDuringAPause() {
+        playThenPause()
+        player.state = Player.STATE_IDLE // what ExoPlayer does after a fatal load error
+
+        server.enqueue(MockResponse().setBody("""{"allowed":true}"""))
+        controller.togglePlay()
+
+        assertEquals(listOf("prepare", "play"), player.calls.toList())
+        assertEquals(42_000L, player.positionMs)
+    }
+
+    @Test
+    fun aLongPauseIntoALockoutShowsTheReason() {
+        playThenPause()
+        restartService()
+
+        server.enqueue(MockResponse().setBody("""{"allowed":false,"reason":"lockout","params":{"until":"07:00"}}"""))
+        controller.togglePlay()
+
+        waitFor("the reason screen") { controller.block.value != null }
+        assertEquals("lockout", controller.block.value?.reason)
+        assertFalse(player.playWhenReady)
+    }
+
+    @Test
+    fun pauseDuringTheCheckAfterALongPauseStays() {
+        playThenPause()
+        restartService()
+
+        server.enqueue(
+            MockResponse()
+                .setBody("""{"allowed":true,"remaining_seconds":600}""")
+                .setBodyDelay(300, TimeUnit.MILLISECONDS)
+        )
+        controller.togglePlay()
+        controller.togglePlay()
+
+        waitFor("the answer") { controller.nowPlaying.value?.remainingSeconds != null }
+        assertFalse(player.playWhenReady)
+    }
+
+    @Test
+    fun aStoppedFileIsNotRestored() {
+        playThenPause()
+        controller.stop()
+        restartService()
+
+        assertEquals(emptyList<MediaItem>(), player.items)
+        assertNull(controller.player.value)
     }
 }

@@ -117,12 +117,35 @@ class PlaybackController(
 
     fun attach(host: PlayerHost) {
         this.host = host
+        restorePlayer()
     }
 
+    /**
+     * The service is going away and takes the player with it. Android stops it about a minute
+     * after the screen goes off on a paused file, while this controller lives on: keep the
+     * session and the position, so [attach] can load the file into the next service's player.
+     */
     fun detach() {
-        _player.value?.removeListener(listener)
+        _player.value?.let {
+            it.removeListener(listener)
+            if (it.currentMediaItem?.mediaId == item?.id?.toString()) lastPositionMs = it.currentPosition
+        }
         _player.value = null
+        guard.setPlaying(false)
         host = null
+    }
+
+    /** Load the paused file into a new service's player. It is only prepared once the child presses play. */
+    private fun restorePlayer() {
+        val g = group ?: return
+        val current = item ?: return
+        if (sessionId == null) return
+        val p = preparePlayer(g) ?: return
+        val queue =
+            g.items
+                .dropWhile { it.id != current.id }
+                .filter { !offlineSession || it.id == current.id || store?.localFile(it.id) != null }
+        p.setMediaItems(queue.map { mediaItem(g, it) }, 0, lastPositionMs)
     }
 
     fun dismissBlock() {
@@ -178,8 +201,21 @@ class PlaybackController(
                 scope.launch { beat(force = true) }
                 return
             }
-            p.play()
+            val stale = p.playbackState == Player.STATE_IDLE
+            resume(p)
+            // The rules may have changed during a long pause. Then the stream answers 403, the
+            // player never gets to playing, and only this heartbeat can bring the reason.
+            if (stale) scope.launch { beat(force = true) }
         }
+    }
+
+    /**
+     * Play, also from idle: a player restored after the service was stopped, or one whose
+     * connection broke for good while paused (tablet asleep), ignores `play()` until prepared.
+     */
+    private fun resume(p: Player) {
+        if (p.playbackState == Player.STATE_IDLE) p.prepare()
+        p.play()
     }
 
     /** Pause for Listen (SPEC §14.3): the voice and media never play at once. */
@@ -313,6 +349,12 @@ class PlaybackController(
         }
         beating = true
         lastBeatAt = clock()
+        val playWanted = p.playWhenReady
+        // After a forced beat: play on, unless the child pressed pause while it was in flight.
+        val playOn = {
+            val pausedMeanwhile = playWanted && !p.playWhenReady
+            if (force && !p.isPlaying && !pausedMeanwhile && _block.value == null) resume(p)
+        }
         try {
             val answer =
                 api.heartbeat(
@@ -331,11 +373,11 @@ class PlaybackController(
             } else {
                 guard.update(answer.remainingSeconds, answer.grace.active)
                 boosted = answer.boostUntil != null
-                if (force && !p.isPlaying && _block.value == null) p.play()
+                playOn()
             }
         } catch (e: ApiException) {
             if (e.status == 404 && e.reason == "unknown_session") {
-                restartSession(current)
+                if (restartSession(current)) playOn()
             } else if (guard.expired()) {
                 _block.value = Block(e.reason, e.params)
             }
@@ -378,23 +420,24 @@ class PlaybackController(
         withTimeoutOrNull(FLUSH_TIMEOUT_MS) { job.join() }
     }
 
-    /** SPEC §3.3: an unknown or pruned session -> start again (re-evaluates the rules). */
-    private suspend fun restartSession(current: LibraryItem) {
-        val p = _player.value ?: return
+    /** SPEC §3.3: an unknown or pruned session -> start again (re-evaluates the rules). true: allowed. */
+    private suspend fun restartSession(current: LibraryItem): Boolean {
+        val p = _player.value ?: return false
         val answer =
             try {
                 api.start(current.id)
             } catch (e: IOException) {
-                return
+                return false
             }
         if (!answer.allowed) {
             p.pause()
             _block.value = Block(answer.reason ?: "not_allowed", answer.params)
-            return
+            return false
         }
         sessionId = answer.playSessionId
         guard.reset(answer.remainingSeconds, answer.grace.active)
         boosted = answer.boostUntil != null
+        return true
     }
 
     private fun preparePlayer(group: LibraryGroup): Player? {
@@ -475,7 +518,7 @@ class PlaybackController(
             decision.allowed -> {
                 boosted = decision.boostUntil != null
                 if (!guard.graceActive) guard.update(decision.remainingSeconds?.toInt(), false)
-                if (force && !p.isPlaying && _block.value == null) p.play()
+                if (force && !p.isPlaying && _block.value == null) resume(p)
             }
             guard.graceActive && !guard.expired() -> {
                 val extended = RulesEngine.extendGrace(decision, itemLeft, graceRuleIds)
