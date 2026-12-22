@@ -4,7 +4,8 @@ import { useTranslation } from "react-i18next";
 
 import { api, type GemsAdmin, type Group, type GroupStatus, type Rule, type RuleIn } from "../api/client";
 import { errorText } from "../lib/errors";
-import { WEEKDAYS, clampGems, clampReplay, statusText, summarizeRule } from "../lib/format";
+import { SPECIAL, WEEKDAYS, clampGems, clampReplay, statusText, summarizeRule } from "../lib/format";
+import SpecialDays from "./SpecialDays";
 
 const EMPTY: RuleIn = {
   name: "",
@@ -62,6 +63,7 @@ export default function Rules() {
           </button>
         </div>
         <GemsCard />
+        <SpecialDays rules={rules.data} />
         {editing && (
           <RuleEditor
             id={editing.id}
@@ -227,7 +229,7 @@ function RuleEditor({
       <fieldset>
         <legend>{t("rules.days")}</legend>
         <div className="row wrap">
-          {WEEKDAYS.map((d) => (
+          {[...WEEKDAYS, SPECIAL].map((d) => (
             <button
               key={d}
               type="button"
@@ -235,10 +237,11 @@ function RuleEditor({
               aria-pressed={days.includes(d)}
               onClick={() => set({ days: days.includes(d) ? days.filter((x) => x !== d) : [...days, d].sort((a, b) => a - b) })}
             >
-              {t(`days.short.${d}`)}
+              {d === SPECIAL ? `🏖 ${t("days.special")}` : t(`days.short.${d}`)}
             </button>
           ))}
         </div>
+        <p className="muted small">{t("rules.specialHelp")}</p>
       </fieldset>
 
       <fieldset>

@@ -28,11 +28,12 @@ from kidsmedia.deps import (
     require_admin_csrf,
 )
 from kidsmedia.errors import ApiError
-from kidsmedia.rules import Window, evaluate, with_boost
+from kidsmedia.rules import SPECIAL, Window, evaluate, with_boost
 from kidsmedia.usage import (
     Status,
     all_group_ids,
     day_of,
+    load_calendar,
     load_rules,
     load_usage,
     local_now,
@@ -82,8 +83,8 @@ class RuleIn(BaseModel):
     @field_validator("days")
     @classmethod
     def _days(cls, v: list[int]) -> list[int]:
-        if any(d < 0 or d > 6 for d in v):
-            raise ValueError("days are 0 (Monday) to 6 (Sunday)")
+        if any(d < 0 or d > SPECIAL for d in v):
+            raise ValueError("days are 0 (Monday) to 6 (Sunday), or 7 (special days, §3.7)")
         return sorted(set(v))
 
     @model_validator(mode="after")
@@ -276,10 +277,12 @@ def preview(
     rs = load_rules(conn, PROFILE_ID)
     usage = load_usage(conn, PROFILE_ID, day_of(moment))
     gids = all_group_ids(conn)
+    calendar = load_calendar(conn, PROFILE_ID)  # §3.7
     boost = running_boost(conn, PROFILE_ID, moment)  # §3.6
     out = []
     for g in conn.execute(select(groups.c.id, groups.c.name).order_by(groups.c.sort, groups.c.id)):
-        decision = with_boost(evaluate(rs, usage, gids, g.id, None, moment), boost, g.id, moment)
+        decision = evaluate(rs, usage, gids, g.id, None, moment, calendar=calendar)
+        decision = with_boost(decision, boost, g.id, moment)
         out.append(GroupStatus(group_id=g.id, name=g.name, status=status_from(decision)))
     return out
 

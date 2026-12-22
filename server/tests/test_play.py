@@ -501,7 +501,7 @@ def test_rule_validation(admin: TestClient) -> None:
     gid = group(admin, "music", "Music")
     bad = [
         {"name": "x", "days": [], "all_groups": True},
-        {"name": "x", "days": [7], "all_groups": True},
+        {"name": "x", "days": [8], "all_groups": True},
         {"name": "x", "days": [1], "all_groups": False, "group_ids": []},
         {
             "name": "x",

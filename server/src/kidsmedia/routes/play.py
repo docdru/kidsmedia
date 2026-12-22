@@ -167,7 +167,7 @@ def _counts_already(ev: Evaluator, group_id: int, media_id: int) -> bool:
         for r in ev.rules
         if r.covers(group_id)
         and r.mode != "block"
-        and ev.weekday in r.days
+        and ev.day_kind in r.days
         and (r.max_items is not None or r.gem_cost is not None)
     )
 
@@ -322,7 +322,7 @@ def heartbeat(
         media_id=m.id,
         title=m.title,
         day=day,
-        weekday=ev.weekday,
+        weekday=ev.day_kind,
         now=now,
         down_to_zero=False,
     ):

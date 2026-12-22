@@ -234,6 +234,10 @@ data class SnapshotUsage(
     @SerialName("gems_paid") val gemsPaid: Map<Int, List<Int>> = emptyMap()
 )
 
+/** SPEC §3.7: these dates (both included) follow the rules of [actsAs], a weekday or 7. */
+@Serializable
+data class SnapshotSpecialDay(val start: String, val end: String, @SerialName("acts_as") val actsAs: Int)
+
 @Serializable
 data class Snapshot(
     @SerialName("server_time") val serverTime: String,
@@ -242,7 +246,9 @@ data class Snapshot(
     val rules: List<SnapshotRule>,
     val usage: SnapshotUsage,
     /** The boost running when the snapshot was taken (SPEC §3.6), null = none. */
-    val boost: Boost? = null
+    val boost: Boost? = null,
+    /** Vacations and other special days (SPEC §3.7), by precedence. An older server sends none. */
+    @SerialName("special_days") val specialDays: List<SnapshotSpecialDay> = emptyList()
 )
 
 /** One play while offline, booked by the server once (event_id) after reconnecting. */
