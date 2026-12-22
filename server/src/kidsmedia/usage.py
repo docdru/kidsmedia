@@ -18,13 +18,16 @@ from kidsmedia.db import (
     plays,
     rule_groups,
     rules,
+    special_days,
 )
 from kidsmedia.gems import gem_balance, gems_paid
 from kidsmedia.rules import (
     GRACEABLE,
     Boost,
+    Calendar,
     Decision,
     Rule,
+    SpecialDay,
     Usage,
     Window,
     evaluate,
@@ -94,6 +97,20 @@ def load_rules(conn: Connection, profile_id: int) -> list[Rule]:
         .order_by(rules.c.id)
     )
     return [rule_from_row(r, frozenset(members.get(r.id, ()))) for r in rows]
+
+
+def load_calendar(conn: Connection, profile_id: int) -> Calendar:
+    """The special days (§3.7) by precedence: where they overlap, the shorter one wins (a
+    birthday inside the holidays), then the newer one."""
+    found = [
+        (
+            r.id,
+            SpecialDay(date.fromisoformat(r.start_day), date.fromisoformat(r.end_day), r.acts_as),
+        )
+        for r in conn.execute(select(special_days).where(special_days.c.profile_id == profile_id))
+    ]
+    found.sort(key=lambda e: (e[1].end - e[1].start, -e[0]))
+    return Calendar(tuple(s for _, s in found))
 
 
 def load_usage(conn: Connection, profile_id: int, day: str) -> Usage:
@@ -205,11 +222,9 @@ class Evaluator:
     ) -> None:
         self.now = now_local
         self.day = session_day or day_of(now_local)
-        self.limits_day = (
-            date.fromisoformat(self.day).weekday() if self.day != day_of(now_local) else None
-        )
-        # The weekday whose limits (and gem costs) apply: the session's day (§3.3).
-        self.weekday = date.fromisoformat(self.day).weekday()
+        self.calendar = load_calendar(conn, profile_id)
+        # The day kind (§3.7) whose limits and gem costs apply: the session's day's (§3.3).
+        self.day_kind = self.calendar.kind(date.fromisoformat(self.day))
         self.rules = load_rules(conn, profile_id)
         self.usage = load_usage(conn, profile_id, self.day)
         self.group_ids = all_group_ids(conn)
@@ -236,7 +251,8 @@ class Evaluator:
             media_id,
             self.now,
             ignore_item_limit=ignore_item_limit,
-            limits_day=self.limits_day,
+            limits_day=self.day_kind,
+            calendar=self.calendar,
         )
         return with_boost(decision, self.boost, group_id, self.now) if boost else decision
 

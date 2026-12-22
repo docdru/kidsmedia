@@ -1,6 +1,7 @@
 package app.kidsmedia.rules
 
 import java.time.Duration
+import java.time.LocalDate
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 
@@ -9,7 +10,7 @@ import java.time.temporal.ChronoUnit
  * offline mode (M7). Pure: everything comes in as arguments. Keep both in step; the
  * §3.4 examples are tested on both sides.
  *
- * Weekdays: 0 = Monday ... 6 = Sunday. Times are zoned in the server's time zone.
+ * Weekdays: 0 = Monday ... 6 = Sunday; day kind 7 = special days (§3.7). Times are zoned in the server's time zone.
  */
 enum class Reason(val wire: String, val priority: Int) {
     BLOCKED_TODAY("blocked_today", 0),
@@ -116,9 +117,18 @@ data class BoostWindow(
         startsAt?.let { !startedAt.isBefore(it) } != false && covers(groupId, startedAt)
 }
 
-object RulesEngine {
-    private fun weekday(t: ZonedDateTime): Int = t.dayOfWeek.value - 1
+/**
+ * §3.7: the dates [start] to [end] (both included) follow the rules of [actsAs], a weekday 0-6
+ * or 7 = the rules for special days, instead of those of their own weekday.
+ */
+data class SpecialDay(val start: LocalDate, val end: LocalDate, val actsAs: Int)
 
+/** Which day kind (§3.7) a date has: the first of [special] that contains it decides. */
+data class DayCalendar(val special: List<SpecialDay> = emptyList()) {
+    fun kind(day: LocalDate): Int = special.firstOrNull { day in it.start..it.end }?.actsAs ?: (day.dayOfWeek.value - 1)
+}
+
+object RulesEngine {
     private fun midnight(t: ZonedDateTime): ZonedDateTime = t.truncatedTo(ChronoUnit.DAYS)
 
     private fun secondsOfDay(t: ZonedDateTime): Long = t.toLocalTime().toSecondOfDay().toLong()
@@ -141,14 +151,14 @@ object RulesEngine {
 
     /**
      * §16.2 "Spending" (the server's `due_gem_spends`, for every file of [usage]): the gems due
-     * now, (rule id, file key) -> gem_cost, for each gem rule active on [weekday] (the usage's
-     * day) that covers the file, counts it (`count_after_seconds`) and isn't paid yet.
+     * now, (rule id, file key) -> gem_cost, for each gem rule active on [dayKind] (the usage's
+     * day, §3.7) that covers the file, counts it (`count_after_seconds`) and isn't paid yet.
      */
-    fun dueGemSpends(rules: List<Rule>, usage: Usage, weekday: Int): Map<Pair<Int, Int>, Int> {
+    fun dueGemSpends(rules: List<Rule>, usage: Usage, dayKind: Int): Map<Pair<Int, Int>, Int> {
         val due = linkedMapOf<Pair<Int, Int>, Int>()
         for (r in rules) {
             val cost = r.gemCost ?: continue
-            if (!r.enabled || r.block || weekday !in r.days) continue
+            if (!r.enabled || r.block || dayKind !in r.days) continue
             for ((mediaId, groupId) in countedItems(r, usage)) {
                 if (r.covers(groupId) && !isPaid(r, usage, mediaId)) due[r.id to mediaId] = cost
             }
@@ -163,8 +173,13 @@ object RulesEngine {
         return length * pct / 100 - (usage.played[mediaId] ?: 0.0)
     }
 
-    fun windowEndIfActive(rule: Rule, window: Window, now: ZonedDateTime): ZonedDateTime? {
-        val day = weekday(now)
+    fun windowEndIfActive(
+        rule: Rule,
+        window: Window,
+        now: ZonedDateTime,
+        calendar: DayCalendar = DayCalendar()
+    ): ZonedDateTime? {
+        val day = calendar.kind(now.toLocalDate())
         val t = secondsOfDay(now)
         val today = midnight(now)
         if (!window.crossesMidnight) {
@@ -172,38 +187,41 @@ object RulesEngine {
         }
         // Evening part, ends tomorrow:
         if (day in rule.days && t >= window.start) return atOffset(today, 1, window.end)
-        // Morning part of yesterday's window:
-        if (Math.floorMod(day - 1, 7) in rule.days && t < window.end) return atOffset(today, 0, window.end)
+        // Morning part of yesterday's window: yesterday's day kind decides.
+        val yesterday = calendar.kind(now.toLocalDate().minusDays(1))
+        if (yesterday in rule.days && t < window.end) return atOffset(today, 0, window.end)
         return null
     }
 
-    fun nextWindowStartToday(rule: Rule, now: ZonedDateTime): ZonedDateTime? {
-        if (weekday(now) !in rule.days) return null
+    fun nextWindowStartToday(rule: Rule, now: ZonedDateTime, calendar: DayCalendar = DayCalendar()): ZonedDateTime? {
+        if (calendar.kind(now.toLocalDate()) !in rule.days) return null
         val t = secondsOfDay(now)
         val start = rule.lockouts.map { it.start }.filter { it > t }.minOrNull() ?: return null
         return atOffset(midnight(now), 0, start)
     }
 
-    fun lockoutFreeAt(rules: List<Rule>, now: ZonedDateTime): ZonedDateTime {
+    fun lockoutFreeAt(rules: List<Rule>, now: ZonedDateTime, calendar: DayCalendar = DayCalendar()): ZonedDateTime {
         var t = now
         repeat(16) {
-            val ends = rules.flatMap { r -> r.lockouts.mapNotNull { w -> windowEndIfActive(r, w, t) } }
+            val ends = rules.flatMap { r -> r.lockouts.mapNotNull { w -> windowEndIfActive(r, w, t, calendar) } }
             if (ends.isEmpty()) return t
             t = ends.max()
         }
         return t
     }
 
-    private fun nextUnblockedDay(rules: List<Rule>, day: Int): Int? {
-        for (k in 1..7) {
-            val candidate = (day + k) % 7
-            if (rules.none { it.block && candidate in it.days }) return candidate
+    /** The weekday of the next date without a block; a week ahead at most, like the server. */
+    private fun nextUnblockedDay(rules: List<Rule>, today: LocalDate, calendar: DayCalendar): Int? {
+        for (k in 1L..7L) {
+            val candidate = today.plusDays(k)
+            val kind = calendar.kind(candidate)
+            if (rules.none { it.block && kind in it.days }) return candidate.dayOfWeek.value - 1
         }
         return null
     }
 
-    private fun deniesAtMidnight(rules: List<Rule>, now: ZonedDateTime): Boolean {
-        val tomorrow = (weekday(now) + 1) % 7
+    private fun deniesAtMidnight(rules: List<Rule>, now: ZonedDateTime, calendar: DayCalendar): Boolean {
+        val tomorrow = calendar.kind(now.toLocalDate().plusDays(1))
         return rules.any { r -> tomorrow in r.days && (r.block || r.lockouts.any { it.start == 0 }) }
     }
 
@@ -216,12 +234,14 @@ object RulesEngine {
         mediaId: Int?,
         now: ZonedDateTime,
         ignoreItemLimit: Boolean = false,
-        // The weekday whose item and minute limits apply: a file that is already playing
+        // The day kind whose item and minute limits apply: a file that is already playing
         // keeps the limits of the day its session started (§3.3). Lockouts and block
         // always follow the clock. null = today.
-        limitsDay: Int? = null
+        limitsDay: Int? = null,
+        // The special days (§3.7): on those dates the rules of another day kind apply.
+        calendar: DayCalendar = DayCalendar()
     ): Decision {
-        val day = weekday(now)
+        val day = calendar.kind(now.toLocalDate())
         val limitDay = limitsDay ?: day
         val covering = rules.filter { it.covers(groupId) }
         val denials = mutableListOf<Denial>()
@@ -234,15 +254,15 @@ object RulesEngine {
         var gemDenier: Int? = null
 
         for (r in covering) {
-            if (r.lockouts.any { windowEndIfActive(r, it, now) != null }) {
+            if (r.lockouts.any { windowEndIfActive(r, it, now, calendar) != null }) {
                 denials += Denial(r.id, Reason.LOCKOUT, r.graceMinutes)
             }
-            nextWindowStartToday(r, now)?.let { remaining += until(it, now) }
+            nextWindowStartToday(r, now, calendar)?.let { remaining += until(it, now) }
             if (r.block) {
-                if (day in r.days) denials += Denial(r.id, Reason.BLOCKED_TODAY, 0) // current weekday (§3.3b)
+                if (day in r.days) denials += Denial(r.id, Reason.BLOCKED_TODAY, 0) // today's day kind (§3.3b)
                 continue
             }
-            if (limitDay !in r.days) continue // limits use the weekday of the session's day (§3.3)
+            if (limitDay !in r.days) continue // limits use the day kind of the session's day (§3.3)
             val scope = r.scope(allGroupIds)
             val counted = countedItems(r, usage)
             val alreadyCounted = mediaId != null && mediaId in counted
@@ -293,10 +313,10 @@ object RulesEngine {
             val rule = covering.first { it.id == first.ruleId }
             when (first.reason) {
                 Reason.LOCKOUT -> {
-                    unlocksAt = lockoutFreeAt(covering, now)
+                    unlocksAt = lockoutFreeAt(covering, now, calendar)
                     params["until"] = "%02d:%02d".format(unlocksAt.hour, unlocksAt.minute)
                 }
-                Reason.BLOCKED_TODAY -> params["next_day"] = nextUnblockedDay(covering, day)
+                Reason.BLOCKED_TODAY -> params["next_day"] = nextUnblockedDay(covering, now.toLocalDate(), calendar)
                 // A used-up listening budget of a gem rule without an item limit has no limit (§16.2).
                 Reason.ITEM_LIMIT -> rule.maxItems?.let { params["limit"] = it + (usage.extraItems[rule.id] ?: 0) }
                 Reason.MINUTE_LIMIT -> params["limit"] = (rule.maxMinutes ?: 0) + (usage.extraMinutes[rule.id] ?: 0)
@@ -318,7 +338,7 @@ object RulesEngine {
                 unlocksAt = unlocksAt
             )
         }
-        if (deniesAtMidnight(covering, now)) remaining += until(atOffset(midnight(now), 1, 0), now)
+        if (deniesAtMidnight(covering, now, calendar)) remaining += until(atOffset(midnight(now), 1, 0), now)
         return Decision(
             allowed = true,
             remainingSeconds = remaining.minOrNull()?.toLong(),

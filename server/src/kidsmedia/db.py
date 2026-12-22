@@ -118,7 +118,7 @@ rules = Table(
     Column("profile_id", Integer, ForeignKey("profiles.id", ondelete="CASCADE")),  # NULL = all
     Column("name", String, nullable=False),
     Column("enabled", Boolean, nullable=False, server_default="1"),
-    Column("days", String, nullable=False),  # e.g. "0123456", Mon=0
+    Column("days", String, nullable=False),  # e.g. "0123456", Mon=0; 7 = special days (§3.7)
     Column("all_groups", Boolean, nullable=False, server_default="0"),
     Column("mode", String, nullable=False, server_default="limit"),  # limit | block
     Column("max_items", Integer),
@@ -183,6 +183,18 @@ plays = Table(
 
 # §3.6 "Allow now": the parent lifts every rule for some groups until `ends_at`.
 # At most one boost per profile is running (a new one ends the old one).
+special_days = Table(  # §3.7: dates that follow the rules of another day kind
+    "special_days",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("profile_id", Integer, ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False),
+    Column("name", String, nullable=False),
+    Column("start_day", String, nullable=False),  # YYYY-MM-DD, local
+    Column("end_day", String, nullable=False),  # YYYY-MM-DD, included
+    Column("acts_as", Integer, nullable=False),  # weekday 0-6, or 7 = the special-day rules
+    Column("created_at", DateTime, nullable=False),
+    Index("ix_special_days_profile_end", "profile_id", "end_day"),
+)
 boosts = Table(
     "boosts",
     metadata,

@@ -145,6 +145,7 @@ def swap_suits_rule(
     return not (extra_minutes > 0 and max_minutes is None)
 
 
-def rule_active_on(days: str, weekday: int) -> bool:
-    """`rules.days` (e.g. "01234", Mon=0) contains the weekday: its limits apply that day."""
-    return str(weekday) in days
+def rule_active_on(days: str, day_kind: int) -> bool:
+    """`rules.days` (e.g. "01234", Mon=0) contains the day kind (§3.7): its limits apply that
+    day."""
+    return str(day_kind) in days

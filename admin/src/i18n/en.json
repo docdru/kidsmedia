@@ -84,7 +84,8 @@
       "4": "Fri",
       "5": "Sat",
       "6": "Sun"
-    }
+    },
+    "special": "special days"
   },
   "rules": {
     "title": "Rules",
@@ -155,7 +156,30 @@
     "bonusGiven": "Bonus added for today.",
     "simulate": "Simulate a moment",
     "simulated": "At that moment",
-    "backToNow": "Back to now"
+    "backToNow": "Back to now",
+    "specialHelp": "🏖 = also on special days that have their own rules (see “Special days”)."
+  },
+  "special": {
+    "title": "Special days 🏖",
+    "new": "New special day",
+    "help": "Vacations, public holidays or a birthday: on these dates other rules apply instead of the usual ones of that weekday.",
+    "name": "Name",
+    "namePlaceholder": "e.g. Christmas vacation",
+    "first": "First day",
+    "last": "Last day",
+    "actsAs": "Rules on these days",
+    "like": "like a {{day}}",
+    "ownRules": "own rules (🏖)",
+    "rules": "Rules that apply: {{names}}",
+    "noRules": "No rule applies: everything is allowed.",
+    "noRulesHint": "Tick 🏖 in the rules that should apply, e.g. bedtime.",
+    "nightHelp": "A lockout overnight belongs to the evening's day. If there is school the next morning, end the vacation one day earlier. If dates overlap, the shorter entry wins.",
+    "now": "now",
+    "past_one": "{{count}} past entry",
+    "past_other": "{{count}} past entries",
+    "editOne": "Edit {{name}}",
+    "deleteOne": "Delete {{name}}",
+    "confirmDelete": "Delete \"{{name}}\"? The usual rules apply again on these days."
   },
   "rewards": {
     "title": "Rewards",
@@ -549,7 +573,8 @@
     "webdav_bad_listing": "The WebDAV server sent a folder listing that can't be read.",
     "webdav_pack_not_found": "{{name}} is no longer in the WebDAV folder.",
     "group_not_found": "A selected group no longer exists.",
-    "audio_output_not_found": "These headphones are no longer known to the tablet."
+    "audio_output_not_found": "These headphones are no longer known to the tablet.",
+    "unknown_special_day": "That special day no longer exists."
   },
   "pickers": {
     "thumbTitle": "Thumbnail for \"{{title}}\"",

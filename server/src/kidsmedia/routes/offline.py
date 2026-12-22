@@ -1,6 +1,6 @@
 """Offline mode (SPEC §11 M7): downloads, a rules snapshot, and syncing offline plays."""
 
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Response
 from fastapi.responses import FileResponse
@@ -18,6 +18,7 @@ from kidsmedia.routes.play import _ensure_play_row, _store_position
 from kidsmedia.usage import (
     Evaluator,
     day_of,
+    load_calendar,
     load_rules,
     load_usage,
     local_now,
@@ -75,6 +76,15 @@ class SnapshotBoost(BaseModel):
     group_ids: list[int]
 
 
+class SnapshotSpecialDay(BaseModel):
+    """§3.7: these dates (both included) follow the rules of `acts_as`: a weekday 0-6 or
+    7 = the rules for special days."""
+
+    start: date
+    end: date
+    acts_as: int
+
+
 class Snapshot(BaseModel):
     """Everything the app needs to run the rules engine itself (SPEC §3) while offline."""
 
@@ -84,6 +94,8 @@ class Snapshot(BaseModel):
     rules: list[SnapshotRule]
     usage: SnapshotUsage
     boost: SnapshotBoost | None = None
+    # By precedence: the first one that contains a date decides. Past ones are left out.
+    special_days: list[SnapshotSpecialDay] = Field(default_factory=list)
 
 
 def _fmt(seconds: int) -> str:
@@ -131,6 +143,12 @@ def snapshot(
             all_groups=boost.all_groups,
             group_ids=sorted(boost.group_ids),
         ),
+        # Yesterday still matters: its overnight lockouts, and a file playing past midnight.
+        special_days=[
+            SnapshotSpecialDay(start=s.start, end=s.end, acts_as=s.acts_as)
+            for s in load_calendar(conn, device.profile_id).special
+            if s.end >= now.date() - timedelta(days=1)
+        ],
         server_time=now,
         time_zone=settings.tz,
         group_ids=list(conn.execute(select(groups.c.id).order_by(groups.c.id)).scalars()),
@@ -254,7 +272,7 @@ def play_batch(
                 media_id=m.id,
                 title=m.title,
                 day=day,
-                weekday=day_ev.weekday,
+                weekday=day_ev.day_kind,
                 now=now,
                 down_to_zero=True,
             )

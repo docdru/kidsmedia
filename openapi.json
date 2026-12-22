@@ -4532,6 +4532,13 @@
             "title": "Server Time",
             "type": "string"
           },
+          "special_days": {
+            "items": {
+              "$ref": "#/components/schemas/SnapshotSpecialDay"
+            },
+            "title": "Special Days",
+            "type": "array"
+          },
           "time_zone": {
             "title": "Time Zone",
             "type": "string"
@@ -4725,6 +4732,32 @@
         "title": "SnapshotRule",
         "type": "object"
       },
+      "SnapshotSpecialDay": {
+        "description": "§3.7: these dates (both included) follow the rules of `acts_as`: a weekday 0-6 or\n7 = the rules for special days.",
+        "properties": {
+          "acts_as": {
+            "title": "Acts As",
+            "type": "integer"
+          },
+          "end": {
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "acts_as"
+        ],
+        "title": "SnapshotSpecialDay",
+        "type": "object"
+      },
       "SnapshotUsage": {
         "properties": {
           "day": {
@@ -4792,6 +4825,79 @@
           "gems_paid"
         ],
         "title": "SnapshotUsage",
+        "type": "object"
+      },
+      "SpecialDayIn": {
+        "properties": {
+          "acts_as": {
+            "maximum": 7.0,
+            "minimum": 0.0,
+            "title": "Acts As",
+            "type": "integer"
+          },
+          "end": {
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "start",
+          "end",
+          "acts_as"
+        ],
+        "title": "SpecialDayIn",
+        "type": "object"
+      },
+      "SpecialDayOut": {
+        "properties": {
+          "acts_as": {
+            "maximum": 7.0,
+            "minimum": 0.0,
+            "title": "Acts As",
+            "type": "integer"
+          },
+          "end": {
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "start",
+          "end",
+          "acts_as",
+          "id"
+        ],
+        "title": "SpecialDayOut",
         "type": "object"
       },
       "SpeechStatus": {
@@ -9030,6 +9136,155 @@
         "summary": "Replace Rule",
         "tags": [
           "admin: rules"
+        ]
+      }
+    },
+    "/api/admin/special-days": {
+      "get": {
+        "operationId": "list_special_days_api_admin_special_days_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SpecialDayOut"
+                  },
+                  "title": "Response List Special Days Api Admin Special Days Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Special Days",
+        "tags": [
+          "admin: special days"
+        ]
+      },
+      "post": {
+        "operationId": "create_special_day_api_admin_special_days_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpecialDayIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecialDayOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Special Day",
+        "tags": [
+          "admin: special days"
+        ]
+      }
+    },
+    "/api/admin/special-days/{special_id}": {
+      "delete": {
+        "operationId": "delete_special_day_api_admin_special_days__special_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "special_id",
+            "required": true,
+            "schema": {
+              "title": "Special Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Special Day",
+        "tags": [
+          "admin: special days"
+        ]
+      },
+      "put": {
+        "operationId": "replace_special_day_api_admin_special_days__special_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "special_id",
+            "required": true,
+            "schema": {
+              "title": "Special Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpecialDayIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecialDayOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Replace Special Day",
+        "tags": [
+          "admin: special days"
         ]
       }
     },

@@ -32,6 +32,7 @@ from kidsmedia.routes import (
     rewards,
     rewards_admin,
     rules_admin,
+    special_days_admin,
 )
 from kidsmedia.routes import speech as speech_routes
 from kidsmedia.security import RateLimiter
@@ -107,6 +108,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         groups,
         media,
         rules_admin,
+        special_days_admin,
         devices,
         device_api,
         play,

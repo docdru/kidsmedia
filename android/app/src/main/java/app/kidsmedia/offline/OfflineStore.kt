@@ -9,11 +9,14 @@ import app.kidsmedia.data.Library
 import app.kidsmedia.data.OfflineEvent
 import app.kidsmedia.data.Snapshot
 import app.kidsmedia.data.SnapshotRule
+import app.kidsmedia.data.SnapshotSpecialDay
 import app.kidsmedia.data.SnapshotUsage
 import app.kidsmedia.rules.BoostWindow
+import app.kidsmedia.rules.DayCalendar
 import app.kidsmedia.rules.Decision
 import app.kidsmedia.rules.Rule
 import app.kidsmedia.rules.RulesEngine
+import app.kidsmedia.rules.SpecialDay
 import app.kidsmedia.rules.Usage
 import app.kidsmedia.rules.Window
 import java.io.File
@@ -114,12 +117,12 @@ class OfflineStore(
         val snap = snapshot() ?: return null
         val zone = serverZone(snap.timeZone, null, ZoneId.systemDefault())
         val now = this.now().atZoneSameInstant(zone)
-        val today = now.toLocalDate()
-        val day = sessionStartedAt?.atZoneSameInstant(zone)?.toLocalDate() ?: today
+        val day = sessionStartedAt?.atZoneSameInstant(zone)?.toLocalDate() ?: now.toLocalDate()
         // Lengths for the listening budget (§3.3). sync() stores the library before the
         // snapshot, so with a snapshot there is a library; without lengths, no budget.
         val durations = cachedLibrary()?.groups?.flatMap { g -> g.items.map { it.id to it.durationS } }?.toMap()
         val rules = rulesOf(snap.rules)
+        val calendar = calendarOf(snap.specialDays)
         val boost = boostOf(snap, zone)
         val merged =
             mergeUsage(
@@ -134,14 +137,13 @@ class OfflineStore(
                 sessionStartedAt?.atZoneSameInstant(zone)
             )
         // Gems are spent when a file counts, before the evaluation that sees it (§16.2).
-        val spends = noteGemSpends(snap, rules, merged, day)
+        val spends = noteGemSpends(snap, rules, merged, day, calendar)
         val usage =
             merged.copy(
                 durations = durations ?: emptyMap(),
                 gems = balance(snap.usage.gemBalance, spends),
                 gemsPaid = paidOn(snap.usage, spends, day)
             )
-        val limitsDay = if (day != today) day.dayOfWeek.value - 1 else null
         val decision = RulesEngine.evaluate(
             rules,
             usage,
@@ -149,23 +151,29 @@ class OfflineStore(
             groupId,
             mediaId,
             now,
-            limitsDay = limitsDay
+            limitsDay = calendar.kind(day),
+            calendar = calendar
         )
         // A grown-up's "allow now" lifts the rules offline too, until it ends (§3.6).
         return RulesEngine.withBoost(decision, boost, groupId, now)
     }
 
     /** Remember the gems spent by plays that count now and didn't before; returns all spends known. */
-    private fun noteGemSpends(snap: Snapshot, rules: List<Rule>, usage: Usage, day: LocalDate): List<GemSpend> =
-        synchronized(spendLock) {
-            val known = gemSpends()
-            val fresh = newGemSpends(rules, snap.usage, usage, day, known)
-            if (fresh.isEmpty()) {
-                known
-            } else {
-                (known + fresh).also { write(GEM_SPENDS, ListSerializer(GemSpend.serializer()), it) }
-            }
+    private fun noteGemSpends(
+        snap: Snapshot,
+        rules: List<Rule>,
+        usage: Usage,
+        day: LocalDate,
+        calendar: DayCalendar
+    ): List<GemSpend> = synchronized(spendLock) {
+        val known = gemSpends()
+        val fresh = newGemSpends(rules, snap.usage, usage, day, known, calendar)
+        if (fresh.isEmpty()) {
+            known
+        } else {
+            (known + fresh).also { write(GEM_SPENDS, ListSerializer(GemSpend.serializer()), it) }
         }
+    }
 
     /** Queue one finished offline play for the server. */
     suspend fun record(event: OfflineEvent) {
@@ -270,6 +278,13 @@ class OfflineStore(
             )
         }
 
+        /** The snapshot's special days (§3.7), in the server's order; an unreadable one is left out. */
+        fun calendarOf(days: List<SnapshotSpecialDay>): DayCalendar = DayCalendar(
+            days.mapNotNull { d ->
+                runCatching { SpecialDay(LocalDate.parse(d.start), LocalDate.parse(d.end), d.actsAs) }.getOrNull()
+            }
+        )
+
         /** The snapshot's boost (§3.6) in the server's zone; null without one or if unreadable. */
         fun boostOf(snap: Snapshot, zone: ZoneId): BoostWindow? {
             val b = snap.boost ?: return null
@@ -305,10 +320,11 @@ class OfflineStore(
             snap: SnapshotUsage,
             usage: Usage,
             day: LocalDate,
-            known: List<GemSpend>
+            known: List<GemSpend>,
+            calendar: DayCalendar = DayCalendar()
         ): List<GemSpend> {
             val paid = usage.copy(gemsPaid = paidOn(snap, known, day))
-            return RulesEngine.dueGemSpends(rules, paid, day.dayOfWeek.value - 1)
+            return RulesEngine.dueGemSpends(rules, paid, calendar.kind(day))
                 .map { (k, gems) -> GemSpend(k.first, k.second, day.toString(), gems) }
         }
 

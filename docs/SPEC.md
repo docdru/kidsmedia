@@ -1,6 +1,6 @@
 # Kids Media — Specification
 
-Status: draft v0.30 · 2026-12-19 (v0.30: a volume cap per audio output: the speaker, wired headphones and each Bluetooth device, §5.1 · v0.29: "Allow now", a quick boost from the admin that lifts the rules for chosen groups for a while, §3.6 · v0.28: why the gems and stars changed: a log on the tablet, and a popup when a grown-up gave or took gems, §16.6, §14.4b · v0.27: single sign-on for the admin with OpenID Connect, e.g. Authelia, §7.1 · v0.26: story pack zips from a WebDAV folder, §13.5a · v0.25: an uploaded pack zip may bring its recordings, §13.5 · v0.24: stars only for a chapter with every idea done, and the parent's bonus stars, §14.4 · v0.23: example packs may bring their own recordings of the read-aloud texts, §13.5, §14.3 · v0.22: chapters open by doing ideas, not by date, §13.2; the version in the admin header, §9 · v0.21: full-screen button for video, §8 · v0.20: public code, family image with JOY, the story packs and the signed APK, §18 · v0.19: Done activities in the admin: bonus star per task, open again, §17 · v0.18: one language button, Home header on narrow screens, gems screen · v0.17: gems 💎, rules that unlock by gems instead of time, §16 · v0.16: no accidental done, photos of drawings and stories, maths problem sets, simple materials, §15 · v0.15: story language set per queued story, language flags for the child, §14.7 · v0.14: levels, reading, read aloud on the server, rewards, §14 · v0.13: pictures in story packs · v0.12: Greek as a third language, Greek mystery world · v0.11: activities, §13 · v0.10: volume cap per tablet · v0.9: covers without a MIME type · v0.8: release images carry their APK, silent self-update · v0.7: a session belongs to the day it started · v0.6: grace at the midnight rollover, grace per rule, final heartbeat · v0.5: #2/#3 decided · v0.2: open questions resolved, §12 · v0.3: thumbnails, §6.4 · v0.4: review fixes: grace on stream, evening-anchored lockouts, resume per group, cumulative heartbeats, cover fallback)
+Status: draft v0.31 · 2026-12-22 (v0.31: special days: vacations and other dates that follow other rules, §3.7 · v0.30: a volume cap per audio output: the speaker, wired headphones and each Bluetooth device, §5.1 · v0.29: "Allow now", a quick boost from the admin that lifts the rules for chosen groups for a while, §3.6 · v0.28: why the gems and stars changed: a log on the tablet, and a popup when a grown-up gave or took gems, §16.6, §14.4b · v0.27: single sign-on for the admin with OpenID Connect, e.g. Authelia, §7.1 · v0.26: story pack zips from a WebDAV folder, §13.5a · v0.25: an uploaded pack zip may bring its recordings, §13.5 · v0.24: stars only for a chapter with every idea done, and the parent's bonus stars, §14.4 · v0.23: example packs may bring their own recordings of the read-aloud texts, §13.5, §14.3 · v0.22: chapters open by doing ideas, not by date, §13.2; the version in the admin header, §9 · v0.21: full-screen button for video, §8 · v0.20: public code, family image with JOY, the story packs and the signed APK, §18 · v0.19: Done activities in the admin: bonus star per task, open again, §17 · v0.18: one language button, Home header on narrow screens, gems screen · v0.17: gems 💎, rules that unlock by gems instead of time, §16 · v0.16: no accidental done, photos of drawings and stories, maths problem sets, simple materials, §15 · v0.15: story language set per queued story, language flags for the child, §14.7 · v0.14: levels, reading, read aloud on the server, rewards, §14 · v0.13: pictures in story packs · v0.12: Greek as a third language, Greek mystery world · v0.11: activities, §13 · v0.10: volume cap per tablet · v0.9: covers without a MIME type · v0.8: release images carry their APK, silent self-update · v0.7: a session belongs to the day it started · v0.6: grace at the midnight rollover, grace per rule, final heartbeat · v0.5: #2/#3 decided · v0.2: open questions resolved, §12 · v0.3: thumbnails, §6.4 · v0.4: review fixes: grace on stream, evening-anchored lockouts, resume per group, cumulative heartbeats, cover fallback)
 
 A self-hosted media server for a child's Android tablet. A parent uploads music, audiobooks and videos to a Docker web app on a public Linux server, puts them into groups, and sets usage rules. A dedicated Android app on the tablet streams the media and enforces the rules.
 
@@ -49,7 +49,7 @@ A self-hosted media server for a child's Android tablet. A parent uploads music,
 |---|---|---|
 | `name` | string | Shown in the admin and in the child's "why is it locked" hint. |
 | `enabled` | bool | Disabled rules are ignored. |
-| `days` | set of weekday 0–6 (Mon=0) | Days on which the rule is active. |
+| `days` | set of day kinds: weekday 0–6 (Mon=0), 7 = special days | Days on which the rule is active. A date normally has the kind of its weekday; a special day (§3.7) can give it another one. |
 | `scope` | `all` or a list of group ids | Groups the rule applies to. |
 | `mode` | `limit` or `block` | `block` makes the groups unavailable on those days. `limit` applies the limits below. |
 | `max_items_per_day` | int? | Maximum number of **different** files started per day, counted **together** across all groups in the scope. |
@@ -69,6 +69,8 @@ A media item **may be started** if, for **every** enabled rule that covers the i
 3. If `max_items_per_day` is set, either the item **already counts today** for this rule or the scope's count of such items today is below the limit. An item counts once it has played for at least the rule's `count_after_seconds` today (§3.3). A counted item is also denied once its listening budget (`replay_percent` of its length) is used up today; this check is skipped where the item limit is (the stream endpoint).
 4. If `max_minutes_per_day` is set, the scope's playback seconds today are below the limit.
 5. If `gem_cost` is set, either the item **already counts today** for this rule (its gems are spent, §16) and its listening budget isn't used up, or the child's gem balance covers the costs of **all** gem rules that cover the item and don't count it yet (§16.2).
+
+"Weekday" in this chapter always means the date's **day kind** (§3.7): its weekday, unless a special day says otherwise.
 
 If no rule applies, the item is allowed with no limit.
 
@@ -180,6 +182,11 @@ The admin rule editor shows windows over midnight with "(until next morning)". I
 | A video running past midnight | The weekday/weekend video rules (30 / 60 min). A video started Fri 23:40 keeps Friday's 30 min after midnight: at 00:05 `remaining_seconds = 300`, at 00:10 it stops with `minute_limit` (limit 30), and its stream gets 403. A new video started at 00:10 gets Saturday's 60 min. |
 | Allow now during a lockout | Rule: all, lockout 14:00–16:00. Sat 14:20: start denied (`lockout`). The parent allows {Stories} for 30 min: a story starts with `remaining_seconds = 1800` and `boost_until`, its stream gets 206, a cartoon is still denied. At 14:50 the boost ends with 40 min of the story left: the heartbeat answers `lockout` and the stream 403. With `grace_minutes = 10` and ≤ 10 min left, it finishes. |
 | Allow now after today's story | Rule: {Stories}, max_items=1. Episode 1 has played; episode 2 is denied (`item_limit`). A 20-minute boost: episode 2 plays (`boosted`), today's file count stays 1, its minutes count. When the boost ends, episode 2 stops (`item_limit`, no grace) and can't be started again; episode 1 still can. |
+| Vacation like a Saturday | Rule A: {Cartoons}, Mo–Fr, block. Rule B: all, Sun–Thu, lockout 19:30–07:00. Special day Mon–Wed, like a Saturday. Tue 10:00: cartoons are allowed. **Locked:** Mon 06:59 (Sunday's night), Thu 19:30. **Not locked:** Mon 20:00, Wed 23:59, Thu 06:00. |
+| Public holiday like a Sunday | Rule B as above, special day Fri, like a Sunday. Fri 20:00 and Sat 06:59 are locked (until 07:00), as after any Sunday. |
+| Vacation with its own rules | Rules A and B as above, rule C: all, days {7}, max_minutes=120, lockout 21:00–08:00. Special day Tue–Wed with `acts_as = 7`. Tue 20:00 after 90 min: allowed, `remaining_seconds = 1800`. Tue 21:00: `lockout` until 08:00. A and B don't apply on those days, C on no others. |
+| Special day and midnight | Rule A as above. Sun 23:50, cartoons: `remaining_seconds = 600`, because Monday blocks. With Monday a special day like a Saturday there is no countdown. |
+| A birthday in the vacation | Special days 1–30 Nov like a Saturday and 7 Nov like a Monday: on 7 Nov Monday's rules apply (the shorter entry wins). |
 | A later rule needs its own grace | Rule A: {Music}, max_minutes=5, `grace_minutes=10`. Rule B: all, lockout 14:30–07:00. Song of 15 min, started 14:20. At 14:25 A runs out with 10 min left → grace. At 14:30 B starts with 5 min left: with B `grace_minutes=0` playback stops (`lockout`) and streaming gets 403. With B `grace_minutes=5` it continues, and the grace now expires at 14:40 (2 × 5 min after 14:30). |
 
 ### 3.5 Admin conveniences
@@ -203,6 +210,27 @@ A parent can let the child play **now**, whatever the rules say: at bedtime as a
 - **When it ends:** the normal rules apply again on the next heartbeat. A lockout or minute limit can grant grace (§3.3a) as at any lockout start; `block`, item limits and gems never do.
 - **Tablet:** Home shows "⚡ Extra time! Still 24 min" (it counts down and disappears at the end), covered tiles say "⚡ Extra time until 15:10", and the player's pill reads "⚡ Extra time · 24 min" while the boost lets the file play. The library is refreshed every minute, so a boost reaches the tablet within a minute.
 - **Admin:** "⚡ Allow now" in the header of every page: a duration (15, 30, 60 min or any number up to 240) and the groups (default: everything). While it runs, the header shows "Allowed · 24 min left" with "Change" and "Stop". The "Right now" panel shows covered groups as "⚡ Allowed until 15:10", and the play log marks boosted files "⚡ extra time" (they don't count in "files used", in the Today tiles or in the history).
+
+### 3.7 Special days (vacations, holidays, birthdays)
+
+v0.31. On some dates the usual week doesn't fit. A **special day** is a named range of dates (`start` to `end`, both included; one day is a range too) on which **other rules replace those of the dates' own weekdays**. `acts_as` says which:
+
+- **a weekday 0–6:** the dates follow that weekday's rules, e.g. a vacation "like a Saturday". No rule has to be written or changed.
+- **7, "own rules":** only the rules with 🏖 (7) among their `days` apply. So a rule may be for special days only, or for some weekdays and special days (bedtime). If no rule has it, nothing is limited on those dates; the admin says so.
+
+**Engine:** every date has one **day kind**, `Calendar.kind(date)`: the `acts_as` of the special day that contains it, else its weekday. Wherever the engine used the weekday it uses the day kind, at all enforcement points (start, heartbeat, stream), in the library, the preview (also "simulate"), the gem costs (§16.2) and the star swaps on offer (§14.4):
+
+- Lockouts stay evening-anchored (§3.3b): the evening's date decides, so the last night of a vacation belongs to its last day. If the next morning is a school day, the vacation should end a day earlier; the form says so.
+- A session belongs to the day it started (§3.3), so a file playing past midnight keeps the limits of that date's day kind.
+- `blocked_today` looks for the next open **date** within a week and still sends its real weekday as `next_day`.
+- **Overlaps** are allowed: the shorter range wins (a birthday in the vacation), then the newer entry.
+- Changes apply at once, also to today.
+
+**Offline:** the snapshot (§5.3a) carries `special_days`, already in order of precedence and without the ones that ended before yesterday; the tablet's engine port (`DayCalendar`) uses the first match. An app from before v0.31 ignores the field and follows the usual weekdays while offline; online the server decides.
+
+**Not affected:** the opening times for Ideas (§14.4a) keep following the real weekday.
+
+**Admin:** the card "Special days 🏖" on the rules page lists current and coming entries with the rules that apply then (past ones are folded away), and adds, edits and deletes them. New entries start as "like a Saturday". The rule editor has a 🏖 pill next to the weekdays.
 
 ---
 
@@ -358,7 +386,7 @@ All JSON. Device endpoints need `Authorization: Bearer <device token>`. Admin en
 - Switching a group from `true` to `false` deletes its stored positions.
 
 ### 5.3a Offline (M7)
-- `GET /api/offline/snapshot` → `{server_time, time_zone, group_ids, rules[], usage{day, started{media_id: group_id}, seconds{group_id: s}, extra_items{rule_id}, extra_minutes{rule_id}}, boost{starts_at, ends_at, all_groups, group_ids} | null}` (boost: §3.6). Only enabled rules of the device's profile. The app runs the same rules engine (§3) on it while offline.
+- `GET /api/offline/snapshot` → `{server_time, time_zone, group_ids, rules[], usage{day, started{media_id: group_id}, seconds{group_id: s}, extra_items{rule_id}, extra_minutes{rule_id}}, boost{starts_at, ends_at, all_groups, group_ids} | null, special_days[{start, end, acts_as}]}` (boost: §3.6, special days: §3.7). Only enabled rules of the device's profile. The app runs the same rules engine (§3) on it while offline.
 - `GET /api/media/{id}/download` → the whole file for the offline copy, only for items marked offline (403 `not_offline`). Downloading is not playing, so no rule check; plays count when they happen.
 - `POST /api/play/batch {events:[{event_id, media_id, started_at (with offset), seconds, position_ms}]}` → `{accepted, duplicates, unknown_media}`. Each `event_id` is booked once. The day comes from `started_at` in the server's TZ; a `started_at` in the future is pulled back to now; one event books at most 6 h. Offline plays count towards item and minute limits like online ones.
 - The library marks `offline` on groups and items and gives each item's `size`. Admin: `PATCH /api/admin/groups/{id} {offline}` and `PATCH /api/admin/media/{id} {offline}`.
@@ -378,6 +406,7 @@ All JSON. Device endpoints need `Authorization: Bearer <device token>`. Admin en
 - Rules: `POST /api/admin/rules`, `PATCH|DELETE /api/admin/rules/{id}`, `GET /api/admin/preview?at=2026-11-07T14:20`.
 - Usage: `GET /api/admin/usage?day=`, `GET /api/admin/usage/history?days=7`, `POST /api/admin/usage/reset-today`, `POST /api/admin/usage/bonus {rule_id, extra_items, extra_minutes}` (adds to that rule's limits for today only). Play log entries carry `boosted` (§3.6).
 - Allow now (§3.6): `GET /api/admin/boost` → `{boost: {id, all_groups, group_ids, minutes, created_at, ends_at} | null}`; `POST /api/admin/boost {minutes 1–240, all_groups, group_ids}` (replaces a running boost; no groups without `all_groups` → 422, an unknown group → 404 `group_not_found`); `DELETE /api/admin/boost` ends it now. Start, heartbeat and the library's group `status` carry `boost_until` (null = no boost for that file), and the library `boost {ends_at, all_groups, group_ids} | null`.
+- Special days (§3.7): `GET|POST /api/admin/special-days`, `PUT|DELETE /api/admin/special-days/{id}` with `{name, start, end, acts_as 0–7}` (dates `YYYY-MM-DD`; `end` before `start` → 422 `days_off_order`, an unknown id → 404 `unknown_special_day`).
 - App updates: `PUT /api/admin/app/apk?version_name=&version_code=` (raw APK body, must be newer than the latest; the newest 3 are kept), `GET /api/admin/app`.
 - `GET /healthz`.
 
@@ -396,7 +425,7 @@ groups(id, name, kind, color, resume BOOL (default: kind != 'music'),
 admin_sessions(id, user_id → admin_users, token_hash, csrf_token, created_at, expires_at)
 media(id, group_id→groups, title, path, mime, size, duration_s, width, height, faststart, has_embedded_art, sort, created_at,
       thumb_source 'pending'|'embedded'|'frame'|'upload'|'none', thumb_key, thumb_aspect, thumb_frame_ms)
-rules(id, profile_id NULL = all profiles, name, enabled, days TEXT '0123456', all_groups, mode,
+rules(id, profile_id NULL = all profiles, name, enabled, days TEXT '0123456' (7 = special days, §3.7), all_groups, mode,
       max_items, max_minutes, lockouts JSON, grace_minutes DEFAULT 0, count_after_seconds DEFAULT 10, replay_percent NULL DEFAULT 120, gem_cost NULL (§16),
       message_en NULL, message_de NULL, message_el NULL)              -- parent's own reason text (§3.2)
 graces(id, profile_id, media_id, rule_id, rule_ids JSON, day, granted_at, start_position_ms, until_position_ms, expires_at, ended_at)
@@ -404,6 +433,7 @@ rule_groups(rule_id→rules, group_id→groups)            PK(rule_id, group_id)
 plays(id, profile_id DEFAULT 1, media_id → media ON DELETE SET NULL, group_id (snapshot), title (snapshot),
       day DATE, seconds REAL, started_at, last_at,
       boosted BOOL DEFAULT 0)                            UNIQUE(profile_id, media_id, day)  -- boosted: §3.6
+special_days(id, profile_id → profiles ON DELETE CASCADE, name, start_day DATE, end_day DATE (included), acts_as 0–7, created_at)  -- §3.7
 boosts(id, profile_id, all_groups, group_ids JSON, minutes, created_at, ends_at)  -- §3.6; "stop" sets ends_at = now
 play_sessions(id, profile_id, device_id, media_id, day, started_at, last_heartbeat_at,
               last_total_seconds)                        -- §3.3: total only grows; pruned after 7 days (heartbeat → 404)
@@ -520,7 +550,7 @@ Accessibility: touch targets ≥ 64 dp, no text-only affordances, icons plus col
 Matches the clickable prototype *"Kids Media — Parent admin"*.
 
 1. **Library:** a group list with a "new group" button. The selected group shows a drag-and-drop upload area (multiple files, per-file progress) and a sortable media list with a thumbnail column, title edit, move to group and delete. Each row's thumbnail opens the thumbnail picker (§6.4): from file, video frame strip plus scrubber, upload, or automatic. Rows still being processed show a "Making thumbnail…" placeholder. The group header shows the group cover with "Change cover".
-2. **Rules:** rule cards with a plain-language summary ("Max 1 file per day from Moon Pirates + Detective Fox · Sat, Sun"). The editor has scope checkboxes, weekday pills, mode, limits and lockout windows. A "Right now" panel shows what the child can play.
+2. **Rules:** rule cards with a plain-language summary ("Max 1 file per day from Moon Pirates + Detective Fox · Sat, Sun"). The editor has scope checkboxes, weekday pills and one for special days, mode, limits and lockout windows. A "Right now" panel shows what the child can play. The "Special days 🏖" card holds vacations and other dates with other rules (§3.7).
 3. **Devices:** paired tablets with last seen, a "Max volume (speaker)" picker (no limit, 90 % … 20 %), a picker per reported headphones or Bluetooth device ("Same as speaker", "No limit", 90 % … 20 %, §5.1) with "Forget", and revoke, and "Pair new tablet" showing a 6-digit code and countdown.
 4. **Activity:** today per group (items used/limit, minutes used/limit), a play log, "Reset today", and a 7-day history.
 
@@ -1010,6 +1040,7 @@ v0.17. A second currency next to the stars of §14.4, for unlocking media: a rul
 | 60 | Can the child see why gems and stars changed? (v0.28) | Yes: a log on the gems screen and on the Rewards screen (§16.6, §14.4b), with pictures for children who can't read yet. |
 | 61 | Which changes pop up? (v0.28) | A grown-up's gem changes, once each, on Home (§16.6). Not spends (the child caused them and saw "💎 −2"), and not stars (the done screen shows them). Seen is kept on the tablet, not on the server. |
 | 62 | A quick "allow now"? (v0.29) | Yes: a boost lifts every rule for chosen groups (default all) for 1–240 min, from the header of the admin (§3.6). Files started in it use up no item and no gems and aren't free to replay afterwards; minutes still count. When it ends, the rules return with grace as usual. One boost at a time; a new one replaces it. |
+| 63 | Vacations and other days that override the usual settings? (v0.31) | Special days (§3.7): named date ranges that follow another weekday's rules, or the rules ticked for special days. They replace the weekday's rules instead of adding to them. One shared kind of "own rules" for all special days, to keep the rule editor simple. Ideas' opening times aren't affected. |
 
 ### 16.6 Why the gems changed, and the popup
 

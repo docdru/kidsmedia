@@ -44,6 +44,9 @@ export type Problem = NonNullable<NonNullable<EditorTaskTexts["problems"]>[Level
 export type ProblemAudio = NonNullable<NonNullable<NonNullable<EditorTaskTexts["problem_audio"]>[Level]>[number]>;
 /** A done task in GET /api/admin/activities/done, with its stars and photos (SPEC §17.3). */
 export type DoneEntry = Schemas["DoneOut"];
+/** Vacations and other dates that follow the rules of another day (SPEC §3.7). */
+export type SpecialDay = Schemas["SpecialDayOut"];
+export type SpecialDayIn = Schemas["SpecialDayIn"];
 /** "Allow now" (SPEC §3.6): the running boost, null = none. */
 export type BoostState = Schemas["BoostState"];
 export type BoostIn = Schemas["BoostIn"];

@@ -35,6 +35,8 @@ describe("summarizeDays", () => {
     expect(summarizeDays([5, 6], t)).toBe("Sat, Sun");
     expect(summarizeDays([6, 0, 1, 2, 3], t)).toBe("Mon–Thu, Sun");
     expect(summarizeDays([0, 1, 2, 3, 4, 5, 6], t)).toBe("every day");
+    expect(summarizeDays([0, 1, 2, 3, 4, 5, 6, 7], t)).toBe("every day, special days");
+    expect(summarizeDays([5, 7], t)).toBe("Sat, special days");
   });
 });
 

@@ -84,7 +84,8 @@
       "4": "Fr",
       "5": "Sa",
       "6": "So"
-    }
+    },
+    "special": "besondere Tage"
   },
   "rules": {
     "title": "Regeln",
@@ -155,7 +156,30 @@
     "bonusGiven": "Bonus für heute hinzugefügt.",
     "simulate": "Zeitpunkt simulieren",
     "simulated": "Zu diesem Zeitpunkt",
-    "backToNow": "Zurück zu jetzt"
+    "backToNow": "Zurück zu jetzt",
+    "specialHelp": "🏖 = auch an besonderen Tagen mit eigenen Regeln (siehe „Besondere Tage“)."
+  },
+  "special": {
+    "title": "Besondere Tage 🏖",
+    "new": "Neuer besonderer Tag",
+    "help": "Ferien, Feiertage oder ein Geburtstag: An diesen Tagen gelten andere Regeln statt der üblichen des Wochentags.",
+    "name": "Name",
+    "namePlaceholder": "z. B. Weihnachtsferien",
+    "first": "Erster Tag",
+    "last": "Letzter Tag",
+    "actsAs": "Regeln an diesen Tagen",
+    "like": "wie {{day}}",
+    "ownRules": "eigene Regeln (🏖)",
+    "rules": "Es gelten: {{names}}",
+    "noRules": "Keine Regel gilt: Alles ist erlaubt.",
+    "noRulesHint": "Wähle 🏖 in den Regeln aus, die gelten sollen, z. B. der Schlafenszeit.",
+    "nightHelp": "Eine Sperrzeit über Nacht gehört zum Tag des Abends. Ist am nächsten Morgen Schule, lass die Ferien einen Tag früher enden. Überschneiden sich Einträge, gilt der kürzere.",
+    "now": "jetzt",
+    "past_one": "{{count}} vergangener Eintrag",
+    "past_other": "{{count}} vergangene Einträge",
+    "editOne": "{{name}} bearbeiten",
+    "deleteOne": "{{name}} löschen",
+    "confirmDelete": "„{{name}}“ löschen? An diesen Tagen gelten dann wieder die üblichen Regeln."
   },
   "rewards": {
     "title": "Belohnungen",
@@ -549,7 +573,8 @@
     "webdav_bad_listing": "Der WebDAV-Server hat eine Ordnerliste geschickt, die nicht lesbar ist.",
     "webdav_pack_not_found": "{{name}} ist nicht mehr im WebDAV-Ordner.",
     "group_not_found": "Eine gewählte Gruppe gibt es nicht mehr.",
-    "audio_output_not_found": "Diese Kopfhörer kennt das Tablet nicht mehr."
+    "audio_output_not_found": "Diese Kopfhörer kennt das Tablet nicht mehr.",
+    "unknown_special_day": "Diesen besonderen Tag gibt es nicht mehr."
   },
   "pickers": {
     "thumbTitle": "Vorschaubild für „{{title}}“",
