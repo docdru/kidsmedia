@@ -11,7 +11,7 @@ Guidance for AI agents working on or reviewing this repository. The source of tr
 | Tablet app (Kotlin, Compose, Media3) | `android/` | `./gradlew ktlintCheck lintDebug testDebugUnitTest assembleDebug` |
 | Image | `Dockerfile` | `docker build -t kidsmedia .` |
 | Deployment | `deploy/` | installs to `/opt/kidsmedia` behind the host nginx |
-| AI review (shared action `docdru/ai-review`) | `.github/ai-review.toml` | read from `main`; try a change with the action's `--dry-run --config` (see its README) |
+| AI review (shared action `docdru/ai-review`) | `.github/ai-review.toml` | read from `main`; try a change with the action's `--dry-run --config` (see its README). Repository variable `AI_REVIEW_AUTO=off` stops automatic reviews; the PR label `ai-review` still starts one |
 | End-to-end (real nginx + TLS) | `server/e2e/` | needs a deployment: runs in `e2e.yml` nightly; label a PR `e2e` to run it there |
 
 `openapi.json`, `server/uv.lock` and `admin/pnpm-lock.yaml` are generated. After API changes, run `cd server && uv run python -m kidsmedia.openapi > ../openapi.json`. The *sync generated files* workflow also commits them on feature branches.

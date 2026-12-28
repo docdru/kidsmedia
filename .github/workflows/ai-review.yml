@@ -8,15 +8,15 @@ name: AI PR Review
 # of attacks that `pull_request_target` invites. Fork PRs get no secrets under
 # `pull_request` and are skipped. The action reads all PR content as text
 # through the GitHub API and never runs anything from the PR.
+#
+# Switch: set the repository variable AI_REVIEW_AUTO to `off` to stop automatic
+# reviews; unset or any other value means on. Adding the label `ai-review`
+# starts a review either way (remove and re-add it to run another one).
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
 
 permissions: {}
-
-concurrency:
-  group: ai-review-${{ github.event.pull_request.number }}
-  cancel-in-progress: true # superseded pushes cancel stale reviews
 
 jobs:
   review:
@@ -26,9 +26,16 @@ jobs:
     permissions:
       contents: read # PR files, reference docs and the config via the API
       pull-requests: write # create / update the review comment
+    # On the job, not the workflow: a run that `if:` skips (another label, or a
+    # push while reviews are off) must not cancel a review in progress.
+    concurrency:
+      group: ai-review-${{ matrix.provider }}-${{ github.event.pull_request.number }}
+      cancel-in-progress: true # superseded pushes cancel stale reviews
     # Skip drafts (reviewed once marked ready), fork PRs, bots, and authors
     # without write access (keeps strangers from spending API credit).
     if: >-
+      ((github.event.action == 'labeled' && github.event.label.name == 'ai-review') ||
+       (github.event.action != 'labeled' && vars.AI_REVIEW_AUTO != 'off')) &&
       !github.event.pull_request.draft &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association) &&
