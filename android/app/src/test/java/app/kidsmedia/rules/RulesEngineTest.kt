@@ -1,5 +1,6 @@
 package app.kidsmedia.rules
 
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -429,5 +430,61 @@ class RulesEngineTest {
         )) {
             assertTrue(RulesEngine.withBoost(eval(listOf(r), now), boost, 1, now).allowed)
         }
+    }
+
+    // ---- §3.7 special days, mirrored from server/tests/test_special_days.py ----
+
+    private val schoolNights =
+        Rule(1, setOf(6, 0, 1, 2, 3), allGroups = true, lockouts = listOf(Window.parse("19:30", "07:00")))
+    private val weekdayBlock = Rule(2, weekdays, allGroups = true, block = true)
+
+    /** Special days in November 2026: (first day, last day, day kind). */
+    private fun calendar(vararg days: Triple<Int, Int, Int>) = DayCalendar(
+        days.map { (a, b, kind) -> SpecialDay(LocalDate.of(2026, 11, a), LocalDate.of(2026, 11, b), kind) }
+    )
+
+    private fun ask(rule: Rule, now: ZonedDateTime, calendar: DayCalendar, usage: Usage = Usage()) =
+        RulesEngine.evaluate(listOf(rule), usage, all, 1, null, now, calendar = calendar)
+
+    @Test
+    fun theFirstSpecialDayThatMatchesDecides() {
+        val cal = calendar(Triple(4, 4, 6), Triple(3, 5, 7))
+        assertEquals(listOf(0, 7, 6, 7, 4), (2..6).map { cal.kind(LocalDate.of(2026, 11, it)) })
+    }
+
+    @Test
+    fun aVacationLikeASaturdayLiftsTheWeekdayBlock() {
+        val cal = calendar(Triple(3, 4, 5))
+        assertEquals(Reason.BLOCKED_TODAY, ask(weekdayBlock, at(1, "10:00"), DayCalendar()).reason)
+        assertTrue(ask(weekdayBlock, at(1, "10:00"), cal).allowed)
+        assertEquals(1, ask(weekdayBlock, at(0, "10:00"), cal).params["next_day"])
+    }
+
+    @Test
+    fun anEveningLockoutBelongsToTheEveningsDayKind() {
+        val cal = calendar(Triple(9, 11, 5)) // Mon-Wed off
+        assertEquals("07:00", ask(schoolNights, at(7, "06:59"), cal).params["until"])
+        assertTrue(ask(schoolNights, at(7, "20:00"), cal).allowed)
+        assertTrue(ask(schoolNights, at(10, "06:00"), cal).allowed)
+        assertEquals(60L, ask(schoolNights, at(10, "19:29"), cal).remainingSeconds)
+        assertEquals(Reason.LOCKOUT, ask(schoolNights, at(10, "19:30"), cal).reason)
+    }
+
+    @Test
+    fun rulesForSpecialDaysReplaceTheUsualOnes() {
+        val late =
+            Rule(3, setOf(7), allGroups = true, maxMinutes = 120, lockouts = listOf(Window.parse("21:00", "08:00")))
+        val cal = calendar(Triple(3, 4, 7))
+        val played = Usage(seconds = mapOf(1 to 90 * 60.0))
+        assertEquals(30, ask(late, at(1, "20:00"), cal, played).minutesLeft)
+        assertEquals("08:00", ask(late, at(1, "21:00"), cal).params["until"])
+        assertTrue(ask(late, at(1, "22:00"), DayCalendar(), Usage(seconds = mapOf(1 to 9e9))).allowed)
+        assertTrue(ask(schoolNights, at(1, "20:00"), cal).allowed)
+    }
+
+    @Test
+    fun aBlockTomorrowCountsDownOnlyIfItApplies() {
+        assertEquals(600L, ask(weekdayBlock, at(6, "23:50"), DayCalendar()).remainingSeconds)
+        assertNull(ask(weekdayBlock, at(6, "23:50"), calendar(Triple(9, 9, 5))).remainingSeconds)
     }
 }

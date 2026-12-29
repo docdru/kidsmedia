@@ -13,7 +13,7 @@ All times are local, timezone-aware datetimes in the server's TZ.
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
 Reason = Literal["blocked_today", "lockout", "item_limit", "minute_limit", "gems"]
@@ -31,6 +31,7 @@ PRIORITY: dict[Reason, int] = {
 GRACEABLE: frozenset[Reason] = frozenset({"lockout", "minute_limit"})
 
 DAY = 24 * 3600
+SPECIAL = 7  # §3.7: the day kind "special day", next to the weekdays 0-6 in `Rule.days`
 
 
 @dataclass(frozen=True)
@@ -70,7 +71,7 @@ def fmt_hhmm(dt: datetime) -> str:
 @dataclass(frozen=True)
 class Rule:
     id: int
-    days: frozenset[int]  # weekday 0-6, Monday = 0
+    days: frozenset[int]  # day kinds: weekday 0-6, Monday = 0, or SPECIAL (§3.7)
     enabled: bool = True
     all_groups: bool = False
     group_ids: frozenset[int] = frozenset()
@@ -99,6 +100,33 @@ class Rule:
 
     def scope(self, all_group_ids: Iterable[int]) -> frozenset[int]:
         return frozenset(all_group_ids) if self.all_groups else self.group_ids
+
+
+@dataclass(frozen=True)
+class SpecialDay:
+    """§3.7: the dates `start` to `end` (both included) follow the rules of `acts_as`, a
+    weekday 0-6 or SPECIAL, instead of those of their own weekday."""
+
+    start: date
+    end: date
+    acts_as: int
+
+
+@dataclass(frozen=True)
+class Calendar:
+    """Which day kind (§3.7) a date has. The first special day that contains it decides, so
+    `special` is ordered by precedence (see usage.load_calendar)."""
+
+    special: tuple[SpecialDay, ...] = ()
+
+    def kind(self, day: date) -> int:
+        for s in self.special:
+            if s.start <= day <= s.end:
+                return s.acts_as
+        return day.weekday()
+
+
+NO_SPECIAL_DAYS = Calendar()
 
 
 @dataclass(frozen=True)
@@ -208,7 +236,7 @@ def is_paid(rule: Rule, usage: Usage, media_id: int | None) -> bool:
 
 def active_gem_rules(rules: Sequence[Rule], group_id: int, weekday: int) -> list[Rule]:
     """The gem rules whose `gem_cost` applies to a file of `group_id` on `weekday` (the
-    weekday of the session's day, §3.3): enabled, covering, `limit` mode, active."""
+    day kind of the session's day, §3.3, §3.7): enabled, covering, `limit` mode, active."""
     return [
         r
         for r in rules
@@ -247,9 +275,11 @@ def _seconds_of_day(now: datetime) -> float:
     return (now - _midnight(now)).total_seconds()
 
 
-def window_end_if_active(rule: Rule, window: Window, now: datetime) -> datetime | None:
+def window_end_if_active(
+    rule: Rule, window: Window, now: datetime, calendar: Calendar = NO_SPECIAL_DAYS
+) -> datetime | None:
     """If `window` of `rule` locks `now` (evening-anchored, §3.3b), when does it end?"""
-    day = now.weekday()
+    day = calendar.kind(now.date())
     t = _seconds_of_day(now)
     today = _midnight(now)
     if not window.crosses_midnight:
@@ -258,21 +288,26 @@ def window_end_if_active(rule: Rule, window: Window, now: datetime) -> datetime 
         return None
     if day in rule.days and t >= window.start:  # evening part, ends tomorrow
         return today + timedelta(days=1, seconds=window.end)
-    if (day - 1) % 7 in rule.days and t < window.end:  # morning part of yesterday's window
+    # Morning part of yesterday's window: yesterday's day kind decides.
+    if t < window.end and calendar.kind(now.date() - timedelta(days=1)) in rule.days:
         return today + timedelta(seconds=window.end)
     return None
 
 
-def next_window_start_today(rule: Rule, now: datetime) -> datetime | None:
+def next_window_start_today(
+    rule: Rule, now: datetime, calendar: Calendar = NO_SPECIAL_DAYS
+) -> datetime | None:
     """The next lockout of `rule` that starts later today and will be in effect."""
-    if now.weekday() not in rule.days:
+    if calendar.kind(now.date()) not in rule.days:
         return None
     t = _seconds_of_day(now)
     starts = [w.start for w in rule.lockouts if w.start > t]
     return _midnight(now) + timedelta(seconds=min(starts)) if starts else None
 
 
-def lockout_free_at(rules: Sequence[Rule], now: datetime) -> datetime:
+def lockout_free_at(
+    rules: Sequence[Rule], now: datetime, calendar: Calendar = NO_SPECIAL_DAYS
+) -> datetime:
     """When no window of `rules` locks anymore (follows chained/overlapping windows)."""
     t = now
     for _ in range(16):
@@ -280,7 +315,7 @@ def lockout_free_at(rules: Sequence[Rule], now: datetime) -> datetime:
             end
             for r in rules
             for w in r.lockouts
-            if (end := window_end_if_active(r, w, t)) is not None
+            if (end := window_end_if_active(r, w, t, calendar)) is not None
         ]
         if not ends:
             return t
@@ -288,17 +323,20 @@ def lockout_free_at(rules: Sequence[Rule], now: datetime) -> datetime:
     return t
 
 
-def _next_unblocked_day(rules: Sequence[Rule], day: int) -> int | None:
+def _next_unblocked_day(rules: Sequence[Rule], today: date, calendar: Calendar) -> int | None:
+    """The weekday of the next date without a block. Only a week ahead: a weekday name
+    would be ambiguous further away."""
     for k in range(1, 8):
-        candidate = (day + k) % 7
-        if not any(r.mode == "block" and candidate in r.days for r in rules):
-            return candidate
+        candidate = today + timedelta(days=k)
+        kind = calendar.kind(candidate)
+        if not any(r.mode == "block" and kind in r.days for r in rules):
+            return candidate.weekday()
     return None
 
 
-def _denies_at_midnight(rules: Sequence[Rule], now: datetime) -> bool:
+def _denies_at_midnight(rules: Sequence[Rule], now: datetime, calendar: Calendar) -> bool:
     """§3.2 'Midnight boundary': would a lockout or block deny a fresh start at 00:00?"""
-    tomorrow = (now.weekday() + 1) % 7
+    tomorrow = calendar.kind(now.date() + timedelta(days=1))
     for r in rules:
         if tomorrow not in r.days:
             continue
@@ -319,6 +357,7 @@ def evaluate(
     *,
     ignore_item_limit: bool = False,
     limits_day: int | None = None,
+    calendar: Calendar = NO_SPECIAL_DAYS,
 ) -> Decision:
     """May `media_id` of `group_id` play at `now`? media_id=None asks about a NEW file.
 
@@ -328,15 +367,16 @@ def evaluate(
     ignore_item_limit: used by the stream endpoint (§5.3), which can't know whether
     ExoPlayer is preloading the next queue item. It also skips the listening budget and
     the gems (condition 5, §16.2), like the item limit.
-    limits_day: the weekday whose item and minute limits apply. A file that is already
+    limits_day: the day kind whose item and minute limits apply. A file that is already
     playing belongs to the day its session started (§3.3), so after midnight it keeps
     that day's limits (and `usage` is that day's usage). Lockouts and `block` always
     follow the clock. None = today.
+    calendar: the special days (§3.7): on those dates the rules of another day kind apply.
     """
     if now.tzinfo is None:
         raise ValueError("evaluate() needs an aware local datetime")
     all_ids = frozenset(all_group_ids)
-    day = now.weekday()
+    day = calendar.kind(now.date())
     limit_day = day if limits_day is None else limits_day
     covering = [r for r in rules if r.covers(group_id)]
 
@@ -350,19 +390,19 @@ def evaluate(
 
     for r in covering:
         for w in r.lockouts:
-            if window_end_if_active(r, w, now) is not None:
+            if window_end_if_active(r, w, now, calendar) is not None:
                 denials.append(Denial(r.id, "lockout", r.grace_minutes))
                 break
-        start = next_window_start_today(r, now)
+        start = next_window_start_today(r, now, calendar)
         if start is not None:
             remaining.append(_until(start, now))
 
         if r.mode == "block":
-            if day in r.days:  # block uses the current weekday (§3.3b)
+            if day in r.days:  # block uses today's day kind (§3.3b)
                 denials.append(Denial(r.id, "blocked_today", 0))
             continue
         if limit_day not in r.days:
-            continue  # limits use the weekday of the session's day (§3.3)
+            continue  # limits use the day kind of the session's day (§3.3)
         scope = r.scope(all_ids)
         already_counted = False
         if r.max_items is not None:
@@ -412,10 +452,10 @@ def evaluate(
         params: dict[str, str | int | None] = {}
         unlocks_at: datetime | None = None
         if first.reason == "lockout":
-            unlocks_at = lockout_free_at(covering, now)
+            unlocks_at = lockout_free_at(covering, now, calendar)
             params["until"] = fmt_hhmm(unlocks_at)
         elif first.reason == "blocked_today":
-            params["next_day"] = _next_unblocked_day(covering, day)
+            params["next_day"] = _next_unblocked_day(covering, now.date(), calendar)
         else:
             rule = _rule(covering, first.rule_id)
             if first.reason == "gems":
@@ -449,7 +489,7 @@ def evaluate(
             gems_paid=gems_paid,
         )
 
-    if _denies_at_midnight(covering, now):
+    if _denies_at_midnight(covering, now, calendar):
         remaining.append(_until(_midnight(now) + timedelta(days=1), now))
     return Decision(
         allowed=True,

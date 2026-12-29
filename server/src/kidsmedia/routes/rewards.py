@@ -45,7 +45,7 @@ from kidsmedia.routes.activities import (
     world_cover,
     world_rows,
 )
-from kidsmedia.usage import day_of, local_now
+from kidsmedia.usage import day_of, load_calendar, local_now
 
 router = APIRouter(prefix="/api", tags=["device: rewards"])
 
@@ -176,7 +176,7 @@ def used_today(conn: Connection, profile_id: int, swap_id: int, now: datetime) -
 
 def offered_swaps(conn: Connection, profile_id: int, now: datetime) -> list[Row[Any]]:
     """Enabled swaps whose rule exists, is enabled, applies to the profile, is active on the
-    weekday of `now` (local) and has the limit the swap raises (§14.4): the others would give
+    day kind of `now` (local, §3.7) and has the limit the swap raises (§14.4): the others would give
     nothing today."""
     rows = conn.execute(
         select(
@@ -196,10 +196,11 @@ def offered_swaps(conn: Connection, profile_id: int, now: datetime) -> list[Row[
         )
         .order_by(reward_swaps.c.stars, reward_swaps.c.id)
     ).all()
+    today = load_calendar(conn, profile_id).kind(now.date())
     return [
         r
         for r in rows
-        if rule_active_on(r.days, now.weekday())
+        if rule_active_on(r.days, today)
         and swap_suits_rule(r.mode, r.max_items, r.max_minutes, r.extra_items, r.extra_minutes)
     ]
 

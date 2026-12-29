@@ -8,6 +8,7 @@ import app.kidsmedia.data.OfflineEvent
 import app.kidsmedia.data.OpenWindow
 import app.kidsmedia.data.SnapshotLockout
 import app.kidsmedia.data.SnapshotRule
+import app.kidsmedia.data.SnapshotSpecialDay
 import app.kidsmedia.data.SnapshotUsage
 import app.kidsmedia.data.StoryChapter
 import app.kidsmedia.data.StoryTask
@@ -281,5 +282,33 @@ class OfflineStoreTest {
         val counted =
             OfflineStore.mergeUsage(SnapshotUsage("2026-11-07"), emptyList(), today, berlin, 7, 10, 60.0, boost, before)
         assertEquals(mapOf(7 to 10), counted.started)
+    }
+
+    // ---- §3.7: special days from the snapshot ----
+
+    @Test
+    fun theSnapshotsSpecialDaysKeepTheirOrder() {
+        val calendar =
+            OfflineStore.calendarOf(
+                listOf(
+                    SnapshotSpecialDay("2026-11-07", "2026-11-07", 2),
+                    SnapshotSpecialDay("not a date", "2026-11-30", 0),
+                    SnapshotSpecialDay("2026-11-01", "2026-11-30", 7)
+                )
+            )
+        assertEquals(2, calendar.kind(today))
+        assertEquals(7, calendar.kind(today.plusDays(1)))
+        assertEquals(1, calendar.kind(LocalDate.of(2026, 12, 1)))
+    }
+
+    @Test
+    fun gemsOfASpecialDayFollowItsRules() {
+        val rules = OfflineStore.rulesOf(listOf(SnapshotRule(1, days = listOf(7), allGroups = true, gemCost = 2)))
+        val snap = SnapshotUsage("2026-11-07")
+        val usage = OfflineStore.mergeUsage(snap, emptyList(), today, berlin, 7, 10, 60.0)
+        assertTrue(OfflineStore.newGemSpends(rules, snap, usage, today, emptyList()).isEmpty())
+        val special = OfflineStore.calendarOf(listOf(SnapshotSpecialDay("2026-11-07", "2026-11-07", 7)))
+        val spends = OfflineStore.newGemSpends(rules, snap, usage, today, emptyList(), special)
+        assertEquals(listOf(GemSpend(1, 7, "2026-11-07", 2)), spends)
     }
 }

@@ -28,6 +28,7 @@ const KNOWN = new Set([
   "queue_duplicate",
   "world_not_found",
   "days_off_order",
+  "unknown_special_day",
   "slug_mismatch",
   "example_not_found",
   "activities_closed",

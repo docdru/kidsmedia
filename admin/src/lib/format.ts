@@ -5,6 +5,26 @@ import type { Rule, Status } from "../api/client";
 /** SPEC weekdays: 0 = Monday … 6 = Sunday. */
 export const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6] as const;
 
+/** The day kind "special day" next to the weekdays in a rule's days (SPEC §3.7). */
+export const SPECIAL = 7;
+
+/** "Saturday" for 5, in `lang`. */
+export function weekdayName(day: number, lang: string): string {
+  // 2026-11-02 is a Monday.
+  return new Date(2026, 10, 2 + day).toLocaleDateString(lang, { weekday: "long" });
+}
+
+/** The local date as YYYY-MM-DD. */
+export function isoDay(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** "Dec 21, 2026 – Jan 3, 2027", or one date for a single day. */
+export function formatDayRange(start: string, end: string, lang: string): string {
+  const show = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString(lang, { dateStyle: "medium" });
+  return start === end ? show(start) : `${show(start)} – ${show(end)}`;
+}
+
 export function formatDuration(seconds: number): string {
   const total = Math.max(0, Math.round(seconds));
   const h = Math.floor(total / 3600);
@@ -19,24 +39,24 @@ export function formatMinutes(seconds: number): number {
 
 /**
  * Compact weekday list: consecutive runs become ranges ("Mon–Fri"), the full
- * week becomes "every day".
+ * week becomes "every day". Special days (§3.7) come last.
  */
 export function summarizeDays(days: readonly number[], t: Translate): string {
   const sorted = [...new Set(days)].filter((d) => d >= 0 && d <= 6).sort((a, b) => a - b);
-  if (sorted.length === 7) return t("days.every");
+  const special = days.includes(SPECIAL) ? [t("days.special")] : [];
+  if (sorted.length === 7) return [t("days.every"), ...special].join(", ");
   const runs: number[][] = [];
   for (const d of sorted) {
     const last = runs[runs.length - 1];
     if (last && last[last.length - 1] === d - 1) last.push(d);
     else runs.push([d]);
   }
-  return runs
-    .map((run) =>
-      run.length >= 3
-        ? `${t(`days.short.${run[0]}`)}–${t(`days.short.${run[run.length - 1]}`)}`
-        : run.map((d) => t(`days.short.${d}`)).join(", "),
-    )
-    .join(", ");
+  const names = runs.map((run) =>
+    run.length >= 3
+      ? `${t(`days.short.${run[0]}`)}–${t(`days.short.${run[run.length - 1]}`)}`
+      : run.map((d) => t(`days.short.${d}`)).join(", "),
+  );
+  return [...names, ...special].join(", ");
 }
 
 /** Plain-language rule summary for the rule cards (SPEC §9.2). */
