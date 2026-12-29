@@ -218,15 +218,14 @@ class AppViewModel(private val graph: Graph) : ViewModel() {
             VolumeNow(output, policy.percentFor(output))
         }.stateIn(viewModelScope, SharingStarted.Eagerly, VolumeNow(null, null))
 
-    /** Refresh the library now and every minute while the UI is visible. */
+    /** Refresh the library as soon as the tablet is paired and every minute while the UI is visible. */
     fun startPolling() {
         poller?.cancel()
         poller =
             viewModelScope.launch {
-                while (isActive) {
+                pollWhilePaired(pairing, 60_000) {
                     refresh()
                     autoUpdate()
-                    delay(60_000)
                 }
             }
         // Opening times (SPEC §14.4a) change on the minute, online or not: re-evaluate then.
@@ -762,7 +761,7 @@ class AppViewModel(private val graph: Graph) : ViewModel() {
                     )
                 graph.prefs.save(Pairing(url, answer.token))
                 _screen.value = Screen.Home
-                refresh()
+                // The poller sees the new pairing and loads the library.
             } catch (e: ApiException) {
                 _setupError.value = if (e.status == 429) SetupError.RATE_LIMITED else SetupError.BAD_CODE
             } catch (e: IOException) {
