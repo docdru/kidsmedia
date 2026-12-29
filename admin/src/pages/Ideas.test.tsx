@@ -160,12 +160,19 @@ function doneResponse(url: string): Response | null {
 
 let calls: { url: string; init?: RequestInit }[] = [];
 let webdav = false;
+let installed = { voice: "el_GR-joy-medium", lang: "el", used: true };
+const DAV_VOICES = {
+  voices: [
+    { voice: "el_GR-joy-medium", lang: "el", size: 63516050, modified: null, installed: false, license: "CC BY-NC 4.0", attribution: null },
+  ],
+};
 const DAV_PACKS = { packs: [{ name: "ghost clock.zip", size: 20971520, modified: "2026-11-22T09:00:00Z" }] };
 
 beforeEach(async () => {
   await i18n.changeLanguage("en");
   calls = [];
   webdav = false;
+  installed = { voice: "el_GR-joy-medium", lang: "el", used: true };
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -179,6 +186,8 @@ beforeEach(async () => {
       if (url === "/api/admin/worlds/webdav") return new Response(JSON.stringify(DAV_PACKS));
       if (url.startsWith("/api/admin/worlds/webdav/import")) return new Response(JSON.stringify(REPORT));
       if (url === "/api/admin/speech") return new Response(JSON.stringify(SPEECH));
+      if (url === "/api/admin/speech/webdav") return new Response(JSON.stringify(DAV_VOICES));
+      if (url.startsWith("/api/admin/speech/webdav/install")) return new Response(JSON.stringify(installed));
       if (url === "/api/admin/activities/settings") {
         const body = JSON.parse(String(init?.body)) as Partial<typeof STATE.settings>;
         return new Response(JSON.stringify({ ...STATE, settings: { ...STATE.settings, ...body } }));
@@ -456,6 +465,7 @@ it("hides the WebDAV card when no folder is set up", async () => {
   await screen.findByText("Example worlds");
   expect(screen.queryByText("Story packs on WebDAV")).toBeNull();
   expect(calls.some((c) => c.url === "/api/admin/worlds/webdav")).toBe(false);
+  expect(calls.some((c) => c.url === "/api/admin/speech/webdav")).toBe(false);
 });
 
 it("checks a pack on WebDAV before importing it", async () => {
@@ -469,6 +479,28 @@ it("checks a pack on WebDAV before importing it", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Import" }));
   await waitFor(() => expect(sent("/api/admin/worlds/webdav/import?name=ghost%20clock.zip&dry_run=false", "POST")).toBeDefined());
   expect(await screen.findByText("Imported.")).toBeInTheDocument();
+});
+
+it("installs a voice from the WebDAV folder", async () => {
+  webdav = true;
+  renderPage();
+  const voices = await screen.findByRole("group", { name: "Voices on WebDAV" });
+  expect(await within(voices).findByText("· 60.6 MB")).toBeInTheDocument();
+  fireEvent.click(within(voices).getByRole("button", { name: "Install" }));
+  expect(await within(voices).findByText("Installed. Texts without a recording are now read with this voice.")).toBeInTheDocument();
+  expect(sent("/api/admin/speech/webdav/install?voice=el_GR-joy-medium", "POST")).toBeDefined();
+  // The status and the list are read again.
+  await waitFor(() => expect(calls.filter((c) => c.url === "/api/admin/speech")).toHaveLength(2));
+  expect(calls.filter((c) => c.url === "/api/admin/speech/webdav")).toHaveLength(2);
+});
+
+it("says how to choose an installed voice that isn't used", async () => {
+  webdav = true;
+  installed = { voice: "el_GR-joy-medium", lang: "el", used: false };
+  renderPage();
+  const voices = await screen.findByRole("group", { name: "Voices on WebDAV" });
+  fireEvent.click(await within(voices).findByRole("button", { name: "Install" }));
+  expect(await within(voices).findByText(/set VOICE_EL=el_GR-joy-medium in the server's .env/)).toBeInTheDocument();
 });
 
 it("v0.14: warnings for missing level texts and questions read like sentences", () => {

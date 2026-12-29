@@ -23,6 +23,7 @@ import threading
 from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
@@ -59,6 +60,9 @@ NICE = "10"  # Piper runs below the app's priority, so playback requests stay qu
 RECORDED_DIR = "speech"  # an example pack's recordings: speech/<lang>/<key>.m4a (§13.5)
 RECORDED_VOICES = "voices.json"  # speech/voices.json: who or what recorded each language
 MAX_RECORDED_BYTES = 4 * 1024 * 1024  # per file; a 900-character text is far below
+MAX_VOICE_BYTES = 256 * 1024 * 1024  # a voice's model; "high" Piper voices have about 120 MB
+MAX_VOICE_CONFIG_BYTES = 1024 * 1024
+INSTALL_PREFIX = ".install-"  # temporary folders in data/voices while a voice is downloaded
 
 
 # ---- keys and spoken fields (pure) --------------------------------------------------------
@@ -234,6 +238,66 @@ def manifest(settings: Settings) -> list[VoiceInfo]:
         by_id.pop(info.id, None)
         by_id[info.id] = info
     return list(by_id.values())
+
+
+class VoiceError(Exception):
+    """A downloaded voice that can't be used, as a reason code (§5: codes, not sentences)."""
+
+    def __init__(self, reason: str, **params: object) -> None:
+        super().__init__(reason)
+        self.reason = reason
+        self.params = params
+
+
+def _pinned_sha256(voice_id: str) -> dict[str, str]:
+    """{file name: sha256} of a voice in the server's own voices.json."""
+    for entry in json.loads(MANIFEST.read_text(encoding="utf-8"))["voices"]:
+        if entry["id"] == voice_id:
+            return {f["name"]: f["sha256"] for f in entry["files"] if f.get("sha256")}
+    return {}
+
+
+def _sha256(path: Path) -> str:
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def voice_lang(settings: Settings, voice_id: str) -> Lang | None:
+    """A voice's language: from voices.json, else from its name (`el_GR-…`)."""
+    for info in manifest(settings):
+        if info.id == voice_id:
+            return info.lang
+    prefix = voice_id.split("_", 1)[0]
+    return next((lang for lang in LANGS if lang == prefix), None)
+
+
+def install_voice(settings: Settings, voice_id: str, model: Path, config: Path) -> None:
+    """Move a downloaded voice into data/voices/, where it wins over a bundled one (§14.3).
+    `model` and `config` are in a temporary folder on the same disk. The config must be a
+    Piper config, and a file pinned in the server's voices.json must match its sha256."""
+    try:
+        parsed = json.loads(config.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        raise VoiceError("invalid_voice", voice=voice_id) from exc
+    if (
+        not isinstance(parsed, dict)
+        or not isinstance(parsed.get("audio"), dict)
+        or not isinstance(parsed.get("phoneme_id_map"), dict)
+        or model.stat().st_size == 0
+    ):
+        raise VoiceError("invalid_voice", voice=voice_id)
+    pinned = _pinned_sha256(voice_id)
+    for path, name in ((model, f"{voice_id}.onnx"), (config, f"{voice_id}.onnx.json")):
+        if name in pinned and _sha256(path) != pinned[name]:
+            raise VoiceError("voice_checksum", name=name)
+    config.replace(settings.voices_dir / f"{voice_id}.onnx.json")
+    model.replace(settings.voices_dir / f"{voice_id}.onnx")
+
+
+def clean_installs(settings: Settings) -> None:
+    """At start-up: delete the temporary folders of interrupted voice downloads."""
+    for folder in settings.voices_dir.glob(f"{INSTALL_PREFIX}*"):
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def find_model(settings: Settings, voice_id: str) -> tuple[Path, Literal["data", "bundled"]] | None:
@@ -673,6 +737,11 @@ class SpeechWorker:
         with self._lock:
             return dict(self._failed)
 
+    def forget_failures(self) -> None:
+        """Failed texts may be queued again (a voice was installed, perhaps a repaired one)."""
+        with self._lock:
+            self._failed.clear()
+
     # -- queueing
 
     def enqueue(self, jobs: Iterable[Job]) -> int:
@@ -843,6 +912,30 @@ class SpeechStatus(BaseModel):
     pending: int
     failed: int
     worker: bool  # the background worker runs
+
+
+class WebDavVoice(BaseModel):
+    """A voice in the WebDAV folder (§13.5a). `lang` is null when neither voices.json nor the
+    name tells it."""
+
+    voice: str
+    lang: Lang | None
+    size: int | None  # of the model
+    modified: datetime | None
+    installed: bool  # already in data/voices/
+    license: str | None
+    attribution: str | None
+
+
+class WebDavVoicesOut(BaseModel):
+    voices: list[WebDavVoice]
+
+
+class VoiceInstalled(BaseModel):
+    voice: str
+    lang: Lang | None
+    # Its language uses it now. False: another voice comes first; VOICE_DE/EN/EL chooses it.
+    used: bool
 
 
 def status(conn: Connection, settings: Settings, worker: SpeechWorker) -> SpeechStatus:

@@ -73,6 +73,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 speech.install_all_recorded(conn, settings, folders)
         except Exception:  # read aloud is optional: never keep the app from starting
             speech.log.exception("speech: can't copy the example packs' recordings")
+        speech.clean_installs(settings)
         if settings.speech_worker:
             speech.log_voices(settings)
             try:

@@ -356,6 +356,7 @@
     "speechCounts": "{{rendered}} fertig · {{pending}} wartend · {{failed}} fehlgeschlagen",
     "speechWorkerOff": "Das Vorlesen im Hintergrund ist ausgeschaltet (SPEECH_WORKER=false).",
     "speechJoy": "Für die griechische Stimme JOY kopiere el_GR-joy-medium.onnx und el_GR-joy-medium.onnx.json nach {{folder}} und starte den Server neu. Download:",
+    "speechJoyWebdav": "Für die griechische Stimme JOY lege el_GR-joy-medium.onnx und el_GR-joy-medium.onnx.json in den WebDAV-Ordner und installiere sie unten. Download:",
     "logAttempts": "Versuche",
     "attempts": "{{count}}× durch die Fragen",
     "say": "Aussprache (optional)",
@@ -435,7 +436,16 @@
     "webdavRefresh": "Aktualisieren",
     "webdavEmpty": "Keine .zip-Dateien im Ordner.",
     "webdavCheck": "Prüfen",
-    "webdavSize": "{{mb}} MB"
+    "webdavSize": "{{mb}} MB",
+    "webdavVoices": "Stimmen auf WebDAV",
+    "webdavVoicesHelp": "Piper-Stimmen im selben WebDAV-Ordner wie die Geschichten-Pakete. Jede Stimme besteht aus zwei Dateien, <Name>.onnx und <Name>.onnx.json. Eine installierte Stimme wird sofort benutzt, ohne Neustart.",
+    "webdavVoicesEmpty": "Keine Stimmen im Ordner.",
+    "voiceInstall": "Installieren",
+    "voiceInstallAgain": "Neu installieren",
+    "voiceInstalling": "Wird geladen und geprüft…",
+    "voiceInstalled": "Installiert. Texte ohne Aufnahme werden jetzt mit dieser Stimme vorgelesen.",
+    "voiceInstalledUnused": "Installiert, aber für diese Sprache wird eine andere Stimme benutzt. Um diese zu nehmen, setze {{setting}} in der .env des Servers und starte ihn neu.",
+    "voiceInstalledUnknown": "Installiert, aber ihre Sprache ist nicht bekannt. Wähle sie mit VOICE_DE, VOICE_EN oder VOICE_EL in der .env des Servers."
   },
   "status": {
     "lockout": "Gesperrt bis {{until}}",
@@ -548,6 +558,11 @@
     "webdav_error": "Der WebDAV-Server hat mit Fehler {{status}} geantwortet.",
     "webdav_bad_listing": "Der WebDAV-Server hat eine Ordnerliste geschickt, die nicht lesbar ist.",
     "webdav_pack_not_found": "{{name}} ist nicht mehr im WebDAV-Ordner.",
+    "webdav_voice_not_found": "{{name}} ist nicht im WebDAV-Ordner.",
+    "voice_too_large": "Die Stimme ist zu groß (höchstens {{max_mb}} MB).",
+    "voice_checksum": "{{name}} ist nicht die erwartete Datei (die Prüfsumme ist anders). Lade sie neu herunter.",
+    "invalid_voice": "{{voice}} ist keine brauchbare Piper-Stimme.",
+    "voice_not_saved": "Die Stimme konnte nicht gespeichert werden. Prüfe, ob der Server in data/voices schreiben darf und ob die Festplatte voll ist.",
     "group_not_found": "Eine gewählte Gruppe gibt es nicht mehr.",
     "audio_output_not_found": "Diese Kopfhörer kennt das Tablet nicht mehr."
   },

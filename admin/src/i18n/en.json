@@ -356,6 +356,7 @@
     "speechCounts": "{{rendered}} ready · {{pending}} waiting · {{failed}} failed",
     "speechWorkerOff": "The read-aloud worker is switched off (SPEECH_WORKER=false).",
     "speechJoy": "For the Greek voice JOY, copy el_GR-joy-medium.onnx and el_GR-joy-medium.onnx.json into {{folder}} and restart the server. Download:",
+    "speechJoyWebdav": "For the Greek voice JOY, put el_GR-joy-medium.onnx and el_GR-joy-medium.onnx.json into the WebDAV folder and install it below. Download:",
     "logAttempts": "Tries",
     "attempts": "{{count}}× through the questions",
     "say": "Pronunciation (optional)",
@@ -435,7 +436,16 @@
     "webdavRefresh": "Refresh",
     "webdavEmpty": "No .zip files in the folder.",
     "webdavCheck": "Check",
-    "webdavSize": "{{mb}} MB"
+    "webdavSize": "{{mb}} MB",
+    "webdavVoices": "Voices on WebDAV",
+    "webdavVoicesHelp": "Piper voices in the same WebDAV folder as the story packs. Each voice is two files, <name>.onnx and <name>.onnx.json. An installed voice is used right away, without a restart.",
+    "webdavVoicesEmpty": "No voices in the folder.",
+    "voiceInstall": "Install",
+    "voiceInstallAgain": "Install again",
+    "voiceInstalling": "Downloading and checking…",
+    "voiceInstalled": "Installed. Texts without a recording are now read with this voice.",
+    "voiceInstalledUnused": "Installed, but another voice is used for this language. To use this one, set {{setting}} in the server's .env and restart it.",
+    "voiceInstalledUnknown": "Installed, but its language isn't known. Choose it with VOICE_DE, VOICE_EN or VOICE_EL in the server's .env."
   },
   "status": {
     "lockout": "Locked until {{until}}",
@@ -548,6 +558,11 @@
     "webdav_error": "The WebDAV server answered with error {{status}}.",
     "webdav_bad_listing": "The WebDAV server sent a folder listing that can't be read.",
     "webdav_pack_not_found": "{{name}} is no longer in the WebDAV folder.",
+    "webdav_voice_not_found": "{{name}} is not in the WebDAV folder.",
+    "voice_too_large": "The voice is too large (at most {{max_mb}} MB).",
+    "voice_checksum": "{{name}} isn't the expected file (its checksum differs). Download it again.",
+    "invalid_voice": "{{voice}} isn't a usable Piper voice.",
+    "voice_not_saved": "The voice couldn't be saved. Check that the server may write to data/voices and that the disk isn't full.",
     "group_not_found": "A selected group no longer exists.",
     "audio_output_not_found": "These headphones are no longer known to the tablet."
   },

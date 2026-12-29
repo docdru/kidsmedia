@@ -58,7 +58,9 @@ from kidsmedia.deps import (
     Admin,
     get_clock,
     get_conn,
+    get_pack_folder,
     get_settings,
+    need_pack_folder,
     require_admin,
     require_admin_csrf,
 )
@@ -963,21 +965,6 @@ def put_queue(
 # ---- worlds -------------------------------------------------------------------------------
 
 
-def get_pack_folder(settings: Settings = Depends(get_settings)) -> webdav.PackFolder | None:
-    """The WebDAV folder of pack zips (§13.5a), or None when PACKS_WEBDAV_URL is empty."""
-    if not settings.packs_webdav_url:
-        return None
-    return webdav.PackFolder(
-        settings.packs_webdav_url, settings.packs_webdav_user, settings.packs_webdav_password
-    )
-
-
-def _folder(folder: webdav.PackFolder | None) -> webdav.PackFolder:
-    if folder is None:
-        raise ApiError(409, "webdav_not_configured")
-    return folder
-
-
 @router.get("/worlds/webdav", response_model=WebDavPacksOut)
 async def list_webdav_packs(
     _: Admin = Depends(require_admin),
@@ -985,7 +972,7 @@ async def list_webdav_packs(
 ) -> WebDavPacksOut:
     """The pack zips in the WebDAV folder (§13.5a), by name. Nothing is imported."""
     try:
-        files = await _folder(folder).list()
+        files = await need_pack_folder(folder).list()
     except webdav.WebDavError as exc:
         raise ApiError(exc.status_code, exc.reason, **exc.params) from exc
     return WebDavPacksOut(
@@ -1055,7 +1042,7 @@ async def import_webdav_pack(
 ) -> ImportReport:
     """Download one pack zip from the WebDAV folder and check or import it exactly like an
     upload to `/worlds/import` (§13.4, §13.5a): same limits, same report."""
-    source = _folder(folder)
+    source = need_pack_folder(folder)
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     body: tempfile.SpooledTemporaryFile[bytes] = tempfile.SpooledTemporaryFile(  # noqa: SIM115
         max_size=SPOOL_IN_MEMORY, dir=str(settings.data_dir)
