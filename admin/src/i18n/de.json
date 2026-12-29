@@ -551,7 +551,7 @@
     "lang_not_queued": "Diese Welt ist nicht in der Reihe.",
     "bonus_given": "Der Extrastern für diese Aufgabe wurde schon gegeben.",
     "unknown_done": "Diese Aufgabe ist nicht mehr erledigt: Sie wurde wieder geöffnet.",
-    "invalid_name": "Das ist kein Paket-Dateiname.",
+    "invalid_name": "Das ist kein gültiger Name für ein Paket oder eine Stimme.",
     "webdav_not_configured": "Es ist kein WebDAV-Ordner eingerichtet (PACKS_WEBDAV_URL).",
     "webdav_unreachable": "Der WebDAV-Server ist nicht erreichbar.",
     "webdav_auth_failed": "Der WebDAV-Server hat die Anmeldung abgelehnt (PACKS_WEBDAV_USER, PACKS_WEBDAV_PASSWORD).",

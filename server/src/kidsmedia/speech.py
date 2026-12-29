@@ -62,6 +62,7 @@ RECORDED_VOICES = "voices.json"  # speech/voices.json: who or what recorded each
 MAX_RECORDED_BYTES = 4 * 1024 * 1024  # per file; a 900-character text is far below
 MAX_VOICE_BYTES = 256 * 1024 * 1024  # a voice's model; "high" Piper voices have about 120 MB
 MAX_VOICE_CONFIG_BYTES = 1024 * 1024
+TRIAL_TEXT = "1, 2, 3."  # rendered once before a voice is installed, in any language
 INSTALL_PREFIX = ".install-"  # temporary folders in data/voices while a voice is downloaded
 
 
@@ -271,27 +272,62 @@ def voice_lang(settings: Settings, voice_id: str) -> Lang | None:
     return next((lang for lang in LANGS if lang == prefix), None)
 
 
-def install_voice(settings: Settings, voice_id: str, model: Path, config: Path) -> None:
-    """Move a downloaded voice into data/voices/, where it wins over a bundled one (§14.3).
-    `model` and `config` are in a temporary folder on the same disk. The config must be a
-    Piper config, and a file pinned in the server's voices.json must match its sha256."""
+def _piper_config(path: Path) -> bool:
+    """Whether a file has what Piper needs from a voice's config."""
     try:
-        parsed = json.loads(config.read_text(encoding="utf-8"))
-    except ValueError as exc:
-        raise VoiceError("invalid_voice", voice=voice_id) from exc
-    if (
-        not isinstance(parsed, dict)
-        or not isinstance(parsed.get("audio"), dict)
-        or not isinstance(parsed.get("phoneme_id_map"), dict)
-        or model.stat().st_size == 0
-    ):
+        config = json.loads(path.read_text(encoding="utf-8"))
+        rate = config["audio"]["sample_rate"]
+        symbols = config["num_symbols"]
+        ids = config["phoneme_id_map"]
+    except (ValueError, KeyError, TypeError):
+        return False
+    return (
+        all(type(n) is int and n > 0 for n in (rate, symbols))
+        and isinstance(ids, dict)
+        and bool(ids)
+        and all(isinstance(v, list) and v for v in ids.values())
+    )
+
+
+def install_voice(
+    settings: Settings, voice_id: str, model: Path, config: Path, render: "Renderer"
+) -> None:
+    """Move a downloaded voice into data/voices/, where it wins over a bundled one (§14.3).
+    `model` and `config` (`<model>.json`) are in a temporary folder on the same disk. First
+    they are checked: Piper's config fields, the sha256 pinned in the server's voices.json,
+    and a short text that has to render. On any failure the installed voice stays as it was."""
+    if not _piper_config(config):
         raise VoiceError("invalid_voice", voice=voice_id)
     pinned = _pinned_sha256(voice_id)
     for path, name in ((model, f"{voice_id}.onnx"), (config, f"{voice_id}.onnx.json")):
         if name in pinned and _sha256(path) != pinned[name]:
             raise VoiceError("voice_checksum", name=name)
-    config.replace(settings.voices_dir / f"{voice_id}.onnx.json")
-    model.replace(settings.voices_dir / f"{voice_id}.onnx")
+    trial = Voice(voice_id, voice_lang(settings, voice_id) or "en", model, "data")
+    try:
+        render(trial, TRIAL_TEXT, model.with_name("trial.m4a"))
+    except Exception as exc:
+        log.warning("speech: voice %s doesn't render: %s", voice_id, _describe(exc))
+        raise VoiceError("invalid_voice", voice=voice_id) from exc
+    _swap_voice(settings.voices_dir / f"{voice_id}.onnx", model, config)
+
+
+def _swap_voice(dest: Path, model: Path, config: Path) -> None:
+    """Put both files in place, or neither: when the model can't be moved, the config is put
+    back as it was."""
+    dest_config = dest.with_name(f"{dest.name}.json")
+    backup = config.with_name("old-config")
+    had_config = dest_config.is_file()
+    if had_config:
+        shutil.copy2(dest_config, backup)
+    config.replace(dest_config)
+    try:
+        model.replace(dest)
+    except OSError:
+        if had_config:
+            backup.replace(dest_config)
+        else:
+            dest_config.unlink(missing_ok=True)
+        raise
 
 
 def clean_installs(settings: Settings) -> None:

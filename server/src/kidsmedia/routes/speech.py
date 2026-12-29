@@ -131,12 +131,15 @@ async def install_webdav_voice(
         with tempfile.TemporaryDirectory(
             dir=settings.voices_dir, prefix=speech.INSTALL_PREFIX
         ) as tmp:
-            model, config = Path(tmp) / "model", Path(tmp) / "config"
+            # Fixed names: the voice's id is only used once it has been checked.
+            model, config = Path(tmp) / "voice.onnx", Path(tmp) / "voice.onnx.json"
             with model.open("wb") as m, config.open("wb") as c:
                 await source.download_voice(
                     voice, m, c, speech.MAX_VOICE_BYTES, speech.MAX_VOICE_CONFIG_BYTES
                 )
-            await run_in_threadpool(speech.install_voice, settings, voice, model, config)
+            await run_in_threadpool(
+                speech.install_voice, settings, voice, model, config, worker.render
+            )
     except webdav.WebDavError as exc:
         raise ApiError(exc.status_code, exc.reason, **exc.params) from exc
     except speech.VoiceError as exc:

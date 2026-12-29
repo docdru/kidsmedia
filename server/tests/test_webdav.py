@@ -82,6 +82,7 @@ def dav_admin(dav_settings: Settings, clock: FixedClock, dav: FakeDav) -> Iterat
     app: FastAPI = create_app(dav_settings, clock)
     folder = webdav.PackFolder(URL, "dad", "secret", transport=httpx.MockTransport(dav.handler))
     app.dependency_overrides[get_pack_folder] = lambda: folder
+    app.state.speech.render = fake_render
     with TestClient(app) as c:
         r = c.post("/api/admin/login", json={"username": "admin", "password": ADMIN_PASSWORD})
         c.headers["X-CSRF-Token"] = r.json()["csrf_token"]
@@ -228,7 +229,9 @@ def test_url_check(url: str, ok: bool, tmp_path: Path) -> None:
 
 LIST = "/api/admin/speech/webdav"
 INSTALL = "/api/admin/speech/webdav/install"
-CONFIG = json.dumps({"audio": {"sample_rate": 22050}, "phoneme_id_map": {"a": [1]}}).encode()
+CONFIG = json.dumps(
+    {"audio": {"sample_rate": 22050}, "num_symbols": 256, "phoneme_id_map": {"a": [1]}}
+).encode()
 MODEL = b"\x08\x07 a model"
 
 
@@ -312,10 +315,12 @@ def test_installing_again_retries_failed_texts(
     def broken(voice: speech.Voice, text: str, out: Path) -> None:
         raise RuntimeError("no audio")
 
-    worker.render, worker.enabled = broken, True
+    worker.enabled = True
     dav_admin.post(INSTALL, params={"voice": JOY})
+    worker.render = broken
     worker.drain()
     assert worker.failed() and not worker.queued()
+    worker.render = fake_render
     dav_admin.post(INSTALL, params={"voice": JOY})
     assert worker.queued() and not worker.failed()
 
@@ -340,7 +345,12 @@ def test_a_voice_that_isnt_the_first_choice_is_reported(
         (MODEL, b"\xff\xfe", "invalid_voice"),
         (MODEL, b"[]", "invalid_voice"),
         (MODEL, b"{}", "invalid_voice"),
-        (b"", CONFIG, "invalid_voice"),
+        (MODEL, b'{"audio": {}, "phoneme_id_map": {}}', "invalid_voice"),
+        (
+            MODEL,
+            b'{"audio": {"sample_rate": 22050}, "num_symbols": 256, "phoneme_id_map": {}}',
+            "invalid_voice",
+        ),
     ],
 )
 def test_a_bad_voice_changes_nothing(
@@ -356,6 +366,49 @@ def test_a_bad_voice_changes_nothing(
     assert r.status_code == 422, r.text
     assert r.json()["reason"] == reason
     assert list(dav_settings.voices_dir.iterdir()) == []
+
+
+def test_a_voice_that_doesnt_render_keeps_the_old_one(
+    dav_admin: TestClient, dav_settings: Settings, joy: FakeDav
+) -> None:
+    fake_voice(dav_settings.voices_dir, JOY)
+
+    def broken(voice: speech.Voice, text: str, out: Path) -> None:
+        assert voice.model.read_bytes() == MODEL
+        assert voice.model.with_name(f"{voice.model.name}.json").read_bytes() == CONFIG
+        raise RuntimeError("not an onnx model")
+
+    dav_admin.app.state.speech.render = broken  # type: ignore[attr-defined]
+    r = dav_admin.post(INSTALL, params={"voice": JOY})
+    assert r.status_code == 422 and r.json()["reason"] == "invalid_voice"
+    assert (dav_settings.voices_dir / f"{JOY}.onnx").read_bytes() == b"not a model"
+    assert (dav_settings.voices_dir / f"{JOY}.onnx.json").read_text() == "{}"
+    assert leftovers(dav_settings) == []
+
+
+@pytest.mark.parametrize("reinstall", [True, False])
+def test_a_failed_move_changes_nothing(
+    dav_admin: TestClient,
+    dav_settings: Settings,
+    joy: FakeDav,
+    monkeypatch: pytest.MonkeyPatch,
+    reinstall: bool,
+) -> None:
+    if reinstall:
+        fake_voice(dav_settings.voices_dir, JOY)
+    replace = Path.replace
+
+    def fail_on_the_model(self: Path, target: Path) -> Path:
+        if target == dav_settings.voices_dir / f"{JOY}.onnx":
+            raise OSError("disk error")
+        return replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", fail_on_the_model)
+    r = dav_admin.post(INSTALL, params={"voice": JOY})
+    assert r.status_code == 500 and r.json()["reason"] == "voice_not_saved"
+    files = {p.name: p.read_bytes() for p in dav_settings.voices_dir.iterdir()}
+    old = {f"{JOY}.onnx": b"not a model", f"{JOY}.onnx.json": b"{}"}
+    assert files == (old if reinstall else {})
 
 
 def test_joy_is_pinned_in_the_servers_own_manifest() -> None:

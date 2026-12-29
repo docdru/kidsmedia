@@ -551,7 +551,7 @@
     "lang_not_queued": "Αυτός ο κόσμος δεν είναι στη σειρά.",
     "bonus_given": "Το έξτρα αστέρι για αυτή τη δραστηριότητα έχει ήδη δοθεί.",
     "unknown_done": "Αυτή η δραστηριότητα δεν είναι πια ολοκληρωμένη: άνοιξε ξανά.",
-    "invalid_name": "Αυτό δεν είναι όνομα αρχείου πακέτου.",
+    "invalid_name": "Αυτό δεν είναι έγκυρο όνομα πακέτου ή φωνής.",
     "webdav_not_configured": "Δεν έχει οριστεί φάκελος WebDAV (PACKS_WEBDAV_URL).",
     "webdav_unreachable": "Ο διακομιστής WebDAV δεν είναι προσβάσιμος.",
     "webdav_auth_failed": "Ο διακομιστής WebDAV απέρριψε τη σύνδεση (PACKS_WEBDAV_USER, PACKS_WEBDAV_PASSWORD).",
