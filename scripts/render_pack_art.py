@@ -3,7 +3,7 @@
 
     python3 scripts/render_pack_art.py                      # all bundled packs
     python3 scripts/render_pack_art.py lighthouse-island
-    PACKS_DIR=../kidsmedia-family/packs python3 scripts/render_pack_art.py   # other packs
+    PACKS_DIR=../my-packs python3 scripts/render_pack_art.py   # other packs
 
 For each ``<packs>/<slug>/art/<name>.svg`` it writes ``<packs>/<slug>/<name>.webp`` at
 1024 x 1024 (SPEC §13.5). ``<packs>`` is ``server/src/kidsmedia/packs`` unless PACKS_DIR

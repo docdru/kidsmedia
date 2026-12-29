@@ -95,6 +95,8 @@ class Snapshot(BaseModel):
     usage: SnapshotUsage
     boost: SnapshotBoost | None = None
     # By precedence: the first one that contains a date decides. Past ones are left out.
+    # Since v0.31: an app from before ignores it, and the app reads a missing list (an older
+    # server) as no special days.
     special_days: list[SnapshotSpecialDay] = Field(default_factory=list)
 
 

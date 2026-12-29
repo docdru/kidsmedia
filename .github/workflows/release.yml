@@ -1,29 +1,115 @@
 name: release
 
 # SPEC §10.2: a tag v1.2.3 publishes the image ghcr.io/docdru/kidsmedia:1.2.3 and a GitHub
-# Release. This public image carries no APK: the signed APK, JOY and the family's story
-# packs are added by the private family image, which builds FROM this tag (SPEC §4.3,
-# deploy/README.md → "Family image"). Images without an APK still serve tablets that were
-# installed by hand; they just don't update them.
+# Release. With a keystore, both carry the signed APK of the same tag, so tablets update
+# themselves (SPEC §4.3, deploy/README.md → "Signing the app"). Without one (a fork, or not
+# set up yet) the release has no APK: installed tablets keep working but don't update.
+#
+# The keystore belongs to the environment "release" (Settings → Environments), limited to
+# tags v*, so no pull request or branch can read it. Its secrets:
+#   ANDROID_KEYSTORE_BASE64  base64 of the release keystore (.jks)
+#   ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+# and optionally the variable ANDROID_CERT_SHA256, the expected signing certificate:
+# another key fails the release instead of publishing an app no tablet accepts.
 
 on:
   push:
     tags: ["v*"]
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 jobs:
-  image:
+  apk:
     runs-on: ubuntu-latest
+    environment: release
+    outputs:
+      signed: ${{ steps.keystore.outputs.signed }}
     steps:
       - name: Version from the tag
+        id: version
         run: |
-          if ! [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if ! [[ "$GITHUB_REF_NAME" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
             echo "::error::tag must look like v1.2.3, got $GITHUB_REF_NAME"; exit 1
           fi
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          echo "code=$(( BASH_REMATCH[1] * 10000 + BASH_REMATCH[2] * 100 + BASH_REMATCH[3] ))" >> "$GITHUB_OUTPUT"
+      - name: Keystore
+        id: keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set: this release has no APK, tablets won't update"
+            echo "signed=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
+        if: steps.keystore.outputs.signed == 'true'
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@v6
+        if: steps.keystore.outputs.signed == 'true'
+      - uses: actions/setup-java@v6
+        if: steps.keystore.outputs.signed == 'true'
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v6
+        if: steps.keystore.outputs.signed == 'true'
+        with:
+          cache-disabled: true # nothing from other runs goes into the signed app
+      - name: Signed release build
+        if: steps.keystore.outputs.signed == 'true'
+        working-directory: android
+        env:
+          KM_KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+          KM_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KM_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KM_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          EXPECTED_CERT: ${{ vars.ANDROID_CERT_SHA256 }}
+          VERSION: ${{ steps.version.outputs.version }}
+          CODE: ${{ steps.version.outputs.code }}
+        run: |
+          ./gradlew --no-daemon assembleRelease -PversionName="$VERSION" -PversionCode="$CODE"
+          apk="app/build/outputs/apk/release/app-release.apk"
+          test -f "$apk" || { echo "::error::no signed APK (is the keystore right?)"; exit 1; }
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/certs.txt"
+          cert=$(sed -nE 's/^.*certificate SHA-256 digest: ([0-9a-f]{64})$/\1/p' "$RUNNER_TEMP/certs.txt" | head -1)
+          expected=$(printf '%s' "$EXPECTED_CERT" | tr -d ': ' | tr 'A-F' 'a-f')
+          if [ -n "$expected" ] && [ "$cert" != "$expected" ]; then
+            echo "::error::signed with another key ($cert) than ANDROID_CERT_SHA256"; exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/apk-bundle"
+          cp "$apk" "$RUNNER_TEMP/apk-bundle/kidsmedia-$VERSION.apk"
+          printf '{"version_name":"%s","version_code":%s,"file":"kidsmedia-%s.apk"}\n' \
+            "$VERSION" "$CODE" "$VERSION" | tee "$RUNNER_TEMP/apk-bundle/release.json"
+      - name: Remove the keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
+      - uses: actions/upload-artifact@v7
+        if: steps.keystore.outputs.signed == 'true'
+        with:
+          name: apk-bundle
+          path: ${{ runner.temp }}/apk-bundle/
+          if-no-files-found: error
+          retention-days: 7
+
+  image:
+    needs: apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        if: needs.apk.outputs.signed == 'true'
+        with:
+          name: apk-bundle
+          path: apk-bundle
       - uses: docker/setup-qemu-action@v4
       - uses: docker/setup-buildx-action@v4
       - uses: docker/metadata-action@v6
@@ -56,4 +142,7 @@ jobs:
           if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release create "$GITHUB_REF_NAME" \
               --title "Kids Media ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag
+          fi
+          if [ "${{ needs.apk.outputs.signed }}" = "true" ]; then
+            gh release upload "$GITHUB_REF_NAME" apk-bundle/*.apk --clobber
           fi

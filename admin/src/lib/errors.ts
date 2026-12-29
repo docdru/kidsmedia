@@ -42,6 +42,11 @@ const KNOWN = new Set([
   "webdav_error",
   "webdav_bad_listing",
   "webdav_pack_not_found",
+  "webdav_voice_not_found",
+  "voice_too_large",
+  "voice_checksum",
+  "invalid_voice",
+  "voice_not_saved",
 ]);
 
 /** The server sends reason codes; the admin turns them into text (SPEC §3.2). */

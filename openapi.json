@@ -5861,6 +5861,41 @@
         "title": "ValidationError",
         "type": "object"
       },
+      "VoiceInstalled": {
+        "properties": {
+          "lang": {
+            "anyOf": [
+              {
+                "enum": [
+                  "de",
+                  "en",
+                  "el"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lang"
+          },
+          "used": {
+            "title": "Used",
+            "type": "boolean"
+          },
+          "voice": {
+            "title": "Voice",
+            "type": "string"
+          }
+        },
+        "required": [
+          "voice",
+          "lang",
+          "used"
+        ],
+        "title": "VoiceInstalled",
+        "type": "object"
+      },
       "WebDavPack": {
         "properties": {
           "modified": {
@@ -5913,6 +5948,107 @@
           "packs"
         ],
         "title": "WebDavPacksOut",
+        "type": "object"
+      },
+      "WebDavVoice": {
+        "description": "A voice in the WebDAV folder (§13.5a). `lang` is null when neither voices.json nor the\nname tells it.",
+        "properties": {
+          "attribution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attribution"
+          },
+          "installed": {
+            "title": "Installed",
+            "type": "boolean"
+          },
+          "lang": {
+            "anyOf": [
+              {
+                "enum": [
+                  "de",
+                  "en",
+                  "el"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lang"
+          },
+          "license": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License"
+          },
+          "modified": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modified"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size"
+          },
+          "voice": {
+            "title": "Voice",
+            "type": "string"
+          }
+        },
+        "required": [
+          "voice",
+          "lang",
+          "size",
+          "modified",
+          "installed",
+          "license",
+          "attribution"
+        ],
+        "title": "WebDavVoice",
+        "type": "object"
+      },
+      "WebDavVoicesOut": {
+        "properties": {
+          "voices": {
+            "items": {
+              "$ref": "#/components/schemas/WebDavVoice"
+            },
+            "title": "Voices",
+            "type": "array"
+          }
+        },
+        "required": [
+          "voices"
+        ],
+        "title": "WebDavVoicesOut",
         "type": "object"
       },
       "Window": {
@@ -9305,6 +9441,72 @@
           }
         },
         "summary": "Speech Status",
+        "tags": [
+          "admin: activities"
+        ]
+      }
+    },
+    "/api/admin/speech/webdav": {
+      "get": {
+        "description": "The Piper voices in the WebDAV folder (§13.5a, §14.3): `<id>.onnx` with its\n`<id>.onnx.json`. Nothing is installed.",
+        "operationId": "list_webdav_voices_api_admin_speech_webdav_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebDavVoicesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Webdav Voices",
+        "tags": [
+          "admin: activities"
+        ]
+      }
+    },
+    "/api/admin/speech/webdav/install": {
+      "post": {
+        "description": "Download a voice from the WebDAV folder into data/voices/ and use it at once (§14.3):\nthe texts it has no file for yet are queued, no restart needed.",
+        "operationId": "install_webdav_voice_api_admin_speech_webdav_install_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "voice",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "title": "Voice",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceInstalled"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Install Webdav Voice",
         "tags": [
           "admin: activities"
         ]

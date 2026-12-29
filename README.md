@@ -58,9 +58,9 @@ Docker on a Linux server behind the existing host nginx (Let's Encrypt). App and
 
 ## Releases
 
-Pushing a tag like `v1.0.0` publishes the Docker image `ghcr.io/docdru/kidsmedia:1.0.0` and a GitHub Release. This public image carries no APK, so it doesn't update tablets; install the app by hand (`./gradlew assembleRelease` with your own keystore, see `android/`).
+Pushing a tag like `v1.0.0` publishes the Docker image `ghcr.io/docdru/kidsmedia:1.0.0` and a GitHub Release. Both carry the signed APK of the same tag, so tablets update themselves (SPEC §4.3).
 
-Self-updating tablets need a signed APK inside the image (SPEC §4.3). The maintainer's own server runs a private image built on top of this one, which adds the signed APK of the same tag, the Greek voice JOY and more story packs (SPEC §18, `deploy/README.md` → "Family image"). You can do the same: a Dockerfile `FROM ghcr.io/docdru/kidsmedia:<version>` that copies `release.json` and your APK into `/app/apk-bundle/`. Keep your keystore safe: updates to an installed app must be signed with the same key.
+In a fork, set up your own keystore first (`deploy/README.md` → "Signing the app"); without one the release has no APK. Keep your keystore safe: updates to an installed app must be signed with the same key. Private story packs and voices come from a WebDAV folder (`deploy/README.md` → "Story packs and voices on WebDAV").
 
 ## License
 

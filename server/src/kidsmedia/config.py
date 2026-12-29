@@ -28,11 +28,11 @@ class Settings(BaseSettings):
     # Read aloud (SPEC §14.3): the Piper voices baked into the image (/app/voices), and a
     # voice per language by name (e.g. "el_GR-joy-medium"); empty = the default voice.
     bundled_voices_dir: Path | None = None
-    # More example packs (SPEC §13.5), one folder per pack like kidsmedia/packs/. A derived
-    # image (the family image) sets this to /app/packs; a pack here wins over a bundled one
-    # with the same slug.
+    # More example packs (SPEC §13.5), one folder per pack like kidsmedia/packs/. An image
+    # built on this one may set it; a pack here wins over a bundled one with the same slug.
     extra_packs_dir: Path | None = None
-    # Story pack zips on a WebDAV folder (SPEC §13.5a), e.g. a Seafile library. Empty = off.
+    # Story pack zips and voices on a WebDAV folder (SPEC §13.5a), e.g. a Seafile library.
+    # Empty = off.
     packs_webdav_url: str = ""
     packs_webdav_user: str = ""
     packs_webdav_password: str = ""

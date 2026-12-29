@@ -1,5 +1,5 @@
-"""Story packs on a WebDAV folder (SPEC §13.5a): list the pack zips in one folder and download
-one of them, for the admin to import like an upload.
+"""Story packs and voices on a WebDAV folder (SPEC §13.5a, §14.3): list the pack zips and the
+Piper voices in one folder and download one of them, for the admin to import or install.
 
 The folder, user and password come from the environment (`PACKS_WEBDAV_URL`,
 `PACKS_WEBDAV_USER`, `PACKS_WEBDAV_PASSWORD`), never from the browser. Only that one folder
@@ -8,6 +8,7 @@ is read: no subfolders, no redirects, no other host.
 
 import ipaddress
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from email.utils import parsedate_to_datetime
@@ -21,6 +22,10 @@ MAX_LISTING_BYTES = 2 * 1024 * 1024
 MAX_NAME = 200
 # A file name in the folder: no path parts, not hidden, ending in .zip.
 NAME_RE = re.compile(r"^[^/\\\x00-\x1f.][^/\\\x00-\x1f]*\.zip$", re.IGNORECASE)
+# A Piper voice is two files: <id>.onnx and <id>.onnx.json.
+VOICE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$")
+MODEL_SUFFIX = ".onnx"
+CONFIG_SUFFIX = ".onnx.json"
 TIMEOUT = httpx.Timeout(60.0, connect=10.0)
 DAV = "{DAV:}"
 PROPFIND_BODY = (
@@ -47,6 +52,27 @@ class PackFile:
     name: str
     size: int | None
     modified: datetime | None
+
+
+@dataclass(frozen=True)
+class VoiceFiles:
+    """A voice whose model and config are both in the folder."""
+
+    id: str
+    size: int | None  # of the model, by far the larger file
+    modified: datetime | None
+
+
+def valid_voice(voice_id: str) -> bool:
+    """A voice id that is safe as a file name."""
+    return VOICE_ID_RE.match(voice_id) is not None and ".." not in voice_id
+
+
+def _voice_file(name: str) -> bool:
+    for suffix in (CONFIG_SUFFIX, MODEL_SUFFIX):
+        if name.endswith(suffix):
+            return valid_voice(name.removesuffix(suffix))
+    return False
 
 
 def valid_name(name: str) -> bool:
@@ -79,7 +105,7 @@ def _is_local(host: str) -> bool:
 
 
 class PackFolder:
-    """One WebDAV folder of pack zips."""
+    """One WebDAV folder of pack zips and voices."""
 
     def __init__(
         self,
@@ -100,8 +126,23 @@ class PackFolder:
             transport=self._transport,
         )
 
+    async def voices(self) -> list[VoiceFiles]:
+        """The voices directly in the folder, by id. A model without its config, or the other
+        way round, is no voice."""
+        files = parse_listing(await self._propfind(), urlsplit(self.url).path, _voice_file)
+        by_name = {f.name: f for f in files}
+        out: list[VoiceFiles] = []
+        for f in files:
+            voice_id = f.name.removesuffix(MODEL_SUFFIX)
+            if f.name.endswith(MODEL_SUFFIX) and voice_id + CONFIG_SUFFIX in by_name:
+                out.append(VoiceFiles(voice_id, f.size, f.modified))
+        return out
+
     async def list(self) -> list[PackFile]:
         """The .zip files directly in the folder, by name."""
+        return parse_listing(await self._propfind(), urlsplit(self.url).path)
+
+    async def _propfind(self) -> bytes:
         async with self._client() as client:
             try:
                 async with client.stream(
@@ -118,23 +159,43 @@ class PackFolder:
                             raise WebDavError(502, "webdav_bad_listing")
             except httpx.HTTPError as exc:
                 raise WebDavError(502, "webdav_unreachable") from exc
-        return parse_listing(bytes(raw), urlsplit(self.url).path)
+        return bytes(raw)
 
     async def download(self, name: str, into: IO[bytes], limit: int) -> None:
         """One pack zip into `into`, at most `limit` bytes (413 `pack_too_large` beyond)."""
         if not valid_name(name):
             raise WebDavError(422, "invalid_name")
+        await self._get(name, into, limit, "webdav_pack_not_found", "pack_too_large")
+
+    async def download_voice(
+        self, voice_id: str, model: IO[bytes], config: IO[bytes], limit: int, config_limit: int
+    ) -> None:
+        """A voice's two files, the small config first (413 `voice_too_large` beyond a limit)."""
+        if not valid_voice(voice_id):
+            raise WebDavError(422, "invalid_name")
+        for suffix, into, most in (
+            (CONFIG_SUFFIX, config, config_limit),
+            (MODEL_SUFFIX, model, limit),
+        ):
+            await self._get(
+                voice_id + suffix, into, most, "webdav_voice_not_found", "voice_too_large"
+            )
+
+    async def _get(
+        self, name: str, into: IO[bytes], limit: int, not_found: str, too_large: str
+    ) -> None:
+        """One file of the folder into `into`; `name` has been checked by the caller."""
         async with self._client() as client:
             try:
                 async with client.stream("GET", self.url + quote(name)) as r:
                     if r.status_code == 404:
-                        raise WebDavError(404, "webdav_pack_not_found", name=name)
+                        raise WebDavError(404, not_found, name=name)
                     _check_status(r)
                     size = 0
                     async for chunk in r.aiter_bytes():
                         size += len(chunk)
                         if size > limit:
-                            raise WebDavError(413, "pack_too_large", max_mb=limit // (1024 * 1024))
+                            raise WebDavError(413, too_large, max_mb=limit // (1024 * 1024))
                         into.write(chunk)
             except httpx.HTTPError as exc:
                 raise WebDavError(502, "webdav_unreachable") from exc
@@ -148,9 +209,11 @@ def _check_status(r: httpx.Response) -> None:
         raise WebDavError(502, "webdav_error", status=r.status_code)
 
 
-def parse_listing(raw: bytes, folder_path: str) -> list[PackFile]:
-    """A PROPFIND multistatus: the zip files directly in the folder. Entries in other
-    folders, subfolders and other files are skipped."""
+def parse_listing(
+    raw: bytes, folder_path: str, wanted: Callable[[str], bool] = valid_name
+) -> list[PackFile]:
+    """A PROPFIND multistatus: the `wanted` files (default: pack zips) directly in the folder.
+    Entries in other folders, subfolders and other files are skipped."""
     if b"<!DOCTYPE" in raw or b"<!ENTITY" in raw:
         raise WebDavError(502, "webdav_bad_listing")
     try:
@@ -167,7 +230,7 @@ def parse_listing(raw: bytes, folder_path: str) -> list[PackFile]:
         if not path.startswith(folder):
             continue
         name = path[len(folder) :]
-        if not valid_name(name):
+        if not wanted(name):
             continue  # the folder itself, a subfolder or another file
         prop = _ok_prop(resp)
         if prop is None or prop.find(f"{DAV}resourcetype/{DAV}collection") is not None:
