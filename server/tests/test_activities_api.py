@@ -918,7 +918,7 @@ def bundled() -> list[Path]:
 
 
 def test_lighthouse_island_is_bundled() -> None:
-    """The public image ships one example pack; the family image adds the others through
+    """The public image ships one example pack; an image built on it may add others through
     EXTRA_PACKS_DIR (§13.5)."""
     assert [p.name for p in bundled()] == ["lighthouse-island"]
 

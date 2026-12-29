@@ -26,8 +26,8 @@ RUN if [ -f uv.lock ]; then uv sync --frozen --no-dev; else uv sync --no-dev; fi
 # The read-aloud voices listed as bundled in voices.json, pinned to a commit of
 # rhasspy/piper-voices and checked against their sha256. Plain downloads, the same
 # for every platform, so they are fetched once on the build host (no emulation).
-# JOY (Greek) is not bundled: its licence is non-commercial. The family image adds it
-# to /app/voices/, or a parent puts it into data/voices/.
+# JOY (Greek) is not bundled: its licence is non-commercial. A parent installs it from the
+# WebDAV folder or puts it into data/voices/.
 FROM --platform=$BUILDPLATFORM python:3.12-slim AS voices
 WORKDIR /build
 COPY server/src/kidsmedia/voices.json server/scripts/fetch_voices.py ./
@@ -55,7 +55,7 @@ COPY --from=voices /voices /app/voices
 COPY apk-bundle/ /app/apk-bundle/
 
 # The release this image is (shown in the admin and on /healthz): the tag without "v" from
-# release.yml, main-<sha> from docker.yml, "dev" otherwise. The family image inherits it.
+# release.yml, main-<sha> from docker.yml, "dev" otherwise. An image built on this one inherits it.
 ARG KIDSMEDIA_VERSION=dev
 ENV KIDSMEDIA_VERSION=$KIDSMEDIA_VERSION
 

@@ -1,5 +1,5 @@
 {
-  "_comment": "Piper voices (SPEC §14.3). Bundled voices are downloaded from their URL when the image is built (scripts/fetch_voices.py) and checked against sha256. Voices with \"bundled\": false are known but not shipped: they are used when their files are in data/voices/ or in the image's /app/voices/ (the family image adds JOY there; Hugging Face only hands it out after sign-in, and its licence is non-commercial). Within a language the first voice that is present is the default. Shown in the admin under Read aloud.",
+  "_comment": "Piper voices (SPEC §14.3). Bundled voices are downloaded from their URL when the image is built (scripts/fetch_voices.py) and checked against sha256. Voices with \"bundled\": false are known but not shipped: they are used when their files are in data/voices/ or in the image's /app/voices/ (JOY: Hugging Face only hands it out after sign-in, and its licence is non-commercial, so it is installed from the WebDAV folder). Within a language the first voice that is present is the default. Shown in the admin under Read aloud.",
   "voices": [
     {
       "id": "el_GR-joy-medium",

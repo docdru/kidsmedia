@@ -11,7 +11,7 @@ Guidance for AI agents working on or reviewing this repository. The source of tr
 | Tablet app (Kotlin, Compose, Media3) | `android/` | `./gradlew ktlintCheck lintDebug testDebugUnitTest assembleDebug` |
 | Image | `Dockerfile` | `docker build -t kidsmedia .` |
 | Deployment | `deploy/` | installs to `/opt/kidsmedia` behind the host nginx |
-| AI review (shared action `docdru/ai-review`) | `.github/ai-review.toml` | read from `main`; try a change with the action's `--dry-run --config` (see its README) |
+| AI review (shared action `docdru/ai-review`) | `.github/ai-review.toml` | read from `main`; try a change with the action's `--dry-run --config` (see its README). Repository variable `AI_REVIEW_AUTO=off` stops automatic reviews; the PR label `ai-review` still starts one |
 | End-to-end (real nginx + TLS) | `server/e2e/` | needs a deployment: runs in `e2e.yml` nightly; label a PR `e2e` to run it there |
 
 `openapi.json`, `server/uv.lock` and `admin/pnpm-lock.yaml` are generated. After API changes, run `cd server && uv run python -m kidsmedia.openapi > ../openapi.json`. The *sync generated files* workflow also commits them on feature branches.
@@ -47,4 +47,4 @@ Always check:
 8. **API contract.** `openapi.json` is updated with API changes, and the Android and admin clients stay compatible.
 9. **Tests.** New behaviour comes with tests. Rules-engine logic is tested with a frozen clock, never with the real time.
 10. **Story packs (§13.5).** Every pack passes `python -m kidsmedia.packcheck` (cover and a picture per chapter, rendered from `art/*.svg`, problem sets, materials, write texts). The cover always shows the world's icon (its one recognisable motif), readable at tile size. Texts exist in every language with matching meaning.
-11. **Deployment.** The container listens only on `127.0.0.1` via compose, data lives under `/opt/kidsmedia/data`, and nothing in the repo contains secrets. This repository is public: no personal data, no JOY files and no story packs other than `lighthouse-island`. Those belong to the private family image (§18).
+11. **Deployment.** The container listens only on `127.0.0.1` via compose, data lives under `/opt/kidsmedia/data`, and nothing in the repo contains secrets. This repository is public: no personal data, no JOY files and no story packs other than `lighthouse-island`. Those belong in the private WebDAV folder (§13.5a, §18). The keystore is only in the GitHub environment `release`, which only tags `v*` may use.
