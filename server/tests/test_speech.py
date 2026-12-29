@@ -200,8 +200,8 @@ def test_joy_in_data_wins_for_greek(settings: Settings) -> None:
 
 
 def test_joy_added_to_the_image_wins_for_greek(settings: Settings) -> None:
-    """The family image copies JOY into /app/voices/ (§14.3): known from voices.json, so it
-    comes before the bundled Greek voice without any setting."""
+    """An image built on this one may copy JOY into /app/voices/ (§14.3): known from voices.json,
+    so it comes before the bundled Greek voice without any setting."""
     assert settings.bundled_voices_dir is not None
     fake_voice(settings.bundled_voices_dir, JOY)
     el = speech.chosen_voices(settings)["el"]

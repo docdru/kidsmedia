@@ -6,7 +6,7 @@ Every example pack, bundled or added by a derived image through EXTRA_PACKS_DIR,
 
 A PATH is a pack folder (with world.json) or a folder of pack folders. Prints one line per
 problem and exits with 1 if there is any. The server's tests run the same checks on the
-bundled packs; the family image's build runs them on its own packs.
+bundled packs; run it on your own packs before you zip them.
 """
 
 import json

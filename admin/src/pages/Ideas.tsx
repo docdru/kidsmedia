@@ -10,7 +10,9 @@ import {
   type Level,
   type SettingsIn,
   type SpeechStatus,
+  type VoiceInstalled,
   type WebDavPacks,
+  type WebDavVoices,
   type Window,
 } from "../api/client";
 import { errorText } from "../lib/errors";
@@ -71,7 +73,7 @@ export default function Ideas() {
           )}
         </section>
       </div>
-      <SpeechCard />
+      <SpeechCard webdav={data.webdav} />
       <DoneCard />
       <LogCard data={data} lang={lang} />
     </div>
@@ -83,7 +85,7 @@ const NEEDED = [1, 2, 3, 4]; // ideas per chapter (SPEC §13.2); a chapter has a
 const CHAPTER_STARS = Array.from({ length: 11 }, (_, i) => i); // stars for a finished chapter (SPEC §14.4)
 const PER_DAY = Array.from({ length: 12 }, (_, i) => i + 1); // new chapters per day, as the server
 const JOY_URL = "https://huggingface.co/Efso/joy-greek-tts";
-// Not in the public image (non-commercial licence); the hint to add JOY by hand shows while Greek uses another voice.
+// Not in the public image (non-commercial licence); the hint to add JOY shows while Greek uses another voice.
 const JOY_ID = "el_GR-joy-medium";
 
 /** Mutations that answer with the whole state write it straight into the cache. */
@@ -549,7 +551,7 @@ function WebDavCard({ onImported }: { onImported: (id: number) => void }) {
 }
 
 /** Read aloud on the server: the voice per language and how far the files are (SPEC §14.3). */
-function SpeechCard() {
+function SpeechCard({ webdav }: { webdav: boolean }) {
   const { t } = useTranslation();
   const speech = useQuery({
     queryKey: SPEECH_KEY,
@@ -601,13 +603,77 @@ function SpeechCard() {
       )}
       {speech.data && !speech.data.voices.some((v) => v.voice === JOY_ID) && (
         <p className="muted small">
-          {t("ideas.speechJoy", { folder: "/opt/kidsmedia/data/voices/" })}{" "}
+          {webdav ? t("ideas.speechJoyWebdav") : t("ideas.speechJoy", { folder: "/opt/kidsmedia/data/voices/" })}{" "}
           <a href={JOY_URL} target="_blank" rel="noreferrer">
             {JOY_URL}
           </a>
         </p>
       )}
+      {webdav && <WebDavVoicesPart />}
     </section>
+  );
+}
+
+const WEBDAV_VOICES_KEY = ["webdav-voices"];
+
+/** Piper voices in the WebDAV folder (SPEC §13.5a, §14.3): installed on a click, used without a restart. */
+function WebDavVoicesPart() {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const voices = useQuery({
+    queryKey: WEBDAV_VOICES_KEY,
+    queryFn: () => api<WebDavVoices>("GET", "/api/admin/speech/webdav"),
+  });
+  const install = useMutation({
+    mutationFn: (voice: string) =>
+      api<VoiceInstalled>("POST", `/api/admin/speech/webdav/install?voice=${encodeURIComponent(voice)}`),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: SPEECH_KEY });
+      void queryClient.invalidateQueries({ queryKey: WEBDAV_VOICES_KEY });
+    },
+  });
+  return (
+    <div className="stack" role="group" aria-labelledby="ideas-webdav-voices">
+      <div className="row spread wrap">
+        <h4 id="ideas-webdav-voices">{t("ideas.webdavVoices")}</h4>
+        <button type="button" className="small" disabled={voices.isFetching} onClick={() => void voices.refetch()}>
+          {t("ideas.webdavRefresh")}
+        </button>
+      </div>
+      <p className="muted small">{t("ideas.webdavVoicesHelp")}</p>
+      {voices.isPending && <p className="muted">{t("common.loading")}</p>}
+      {voices.isError && <p className="error">{errorText(voices.error, t)}</p>}
+      {voices.data && voices.data.voices.length === 0 && <p className="muted">{t("ideas.webdavVoicesEmpty")}</p>}
+      {voices.data && voices.data.voices.length > 0 && (
+        <ul className="plainlist">
+          {voices.data.voices.map((v) => (
+            <li key={v.voice} className="stack">
+              <div className="row spread">
+                <span>
+                  {v.voice}
+                  {v.lang && <span className="muted small"> · {t(`ideas.lang.${v.lang}`)}</span>}
+                  {v.size != null && <span className="muted small"> · {t("ideas.webdavSize", { mb: (v.size / 1048576).toFixed(1) })}</span>}
+                </span>
+                <button type="button" className="small" disabled={install.isPending} onClick={() => install.mutate(v.voice)}>
+                  {v.installed ? t("ideas.voiceInstallAgain") : t("ideas.voiceInstall")}
+                </button>
+              </div>
+              {install.variables === v.voice && install.isPending && <p className="muted">{t("ideas.voiceInstalling")}</p>}
+              {install.variables === v.voice && install.isError && <p className="error">{errorText(install.error, t)}</p>}
+              {install.variables === v.voice && install.data && (
+                <p role="status" className="ok">
+                  {install.data.used
+                    ? t("ideas.voiceInstalled")
+                    : install.data.lang
+                      ? t("ideas.voiceInstalledUnused", { setting: `VOICE_${install.data.lang.toUpperCase()}=${v.voice}` })
+                      : t("ideas.voiceInstalledUnknown")}
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

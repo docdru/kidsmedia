@@ -7,6 +7,7 @@ from datetime import timedelta
 from fastapi import Depends, Request
 from sqlalchemy import Connection, select, update
 
+from kidsmedia import webdav
 from kidsmedia.clock import Clock, to_db
 from kidsmedia.config import Settings
 from kidsmedia.db import admin_sessions, admin_users, connect, devices
@@ -25,6 +26,22 @@ def get_settings(request: Request) -> Settings:
 def get_clock(request: Request) -> Clock:
     clock: Clock = request.app.state.clock
     return clock
+
+
+def get_pack_folder(settings: Settings = Depends(get_settings)) -> webdav.PackFolder | None:
+    """The WebDAV folder of pack zips and voices (§13.5a), or None when PACKS_WEBDAV_URL is
+    empty."""
+    if not settings.packs_webdav_url:
+        return None
+    return webdav.PackFolder(
+        settings.packs_webdav_url, settings.packs_webdav_user, settings.packs_webdav_password
+    )
+
+
+def need_pack_folder(folder: webdav.PackFolder | None) -> webdav.PackFolder:
+    if folder is None:
+        raise ApiError(409, "webdav_not_configured")
+    return folder
 
 
 def get_conn(request: Request) -> Iterator[Connection]:
