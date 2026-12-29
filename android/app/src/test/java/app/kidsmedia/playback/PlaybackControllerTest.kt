@@ -267,6 +267,27 @@ class PlaybackControllerTest {
     }
 
     @Test
+    fun aServiceStoppedWhilePlayingKeepsThePositionAndStopsCounting() {
+        server.enqueue(allowed("s1"))
+        server.enqueue(MockResponse().setBody("""{"allowed":true}"""))
+        runBlocking { assertTrue(controller.play(group, 0)) }
+        server.takeRequest()
+        checkNotNull(player.listener).onIsPlayingChanged(true)
+        server.takeRequest() // the heartbeat of every resume
+        player.positionMs = 42_000
+        restartService()
+        assertEquals(42_000L, player.positionMs)
+
+        // The time without a player is not playing time.
+        Thread.sleep(1_500)
+        server.enqueue(MockResponse().setBody("""{"allowed":true}"""))
+        controller.togglePlay()
+        val body = server.takeRequest().body.readUtf8()
+        val total = checkNotNull(Regex(""""played_seconds_total":([0-9.]+)""").find(body)).groupValues[1].toDouble()
+        assertTrue("counted $total s", total < 1.0)
+    }
+
+    @Test
     fun aStoppedFileIsNotRestored() {
         playThenPause()
         controller.stop()

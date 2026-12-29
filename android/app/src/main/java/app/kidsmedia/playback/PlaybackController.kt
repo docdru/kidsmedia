@@ -124,6 +124,10 @@ class PlaybackController(
      * The service is going away and takes the player with it. Android stops it about a minute
      * after the screen goes off on a paused file, while this controller lives on: keep the
      * session and the position, so [attach] can load the file into the next service's player.
+     *
+     * The service releases the player right after this call, on the same thread. So this is the
+     * position where the sound ends, playing or paused, and playing time stops counting here:
+     * the listener is gone and would not report it.
      */
     fun detach() {
         _player.value?.let {
