@@ -30,24 +30,22 @@ class PinTest {
     }
 
     @Test
-    fun attemptsLockAfterFiveFailures() {
-        var now = 0L
-        val attempts = PinAttempts({ now })
-        repeat(4) { attempts.record(false) }
-        assertTrue(attempts.allowed())
-        attempts.record(false)
-        assertFalse(attempts.allowed())
-        assertEquals(60_000L, attempts.lockedForMs())
-        now += 60_000
-        assertTrue(attempts.allowed())
+    fun fiveFailuresLockForAMinute() {
+        var lock = PinLock()
+        repeat(4) { lock = lock.afterFailure(1_000) }
+        assertEquals(PinLock(failures = 4), lock)
+        assertEquals(0L, lock.remainingMs(1_000))
+        lock = lock.afterFailure(1_000)
+        assertEquals(60_000L, lock.remainingMs(1_000))
+        assertEquals(1L, lock.remainingMs(60_999))
+        assertEquals(0L, lock.remainingMs(61_000))
+        // Then five new tries.
+        assertEquals(PinLock(failures = 1), lock.afterFailure(61_000))
     }
 
     @Test
-    fun successResetsTheCount() {
-        val attempts = PinAttempts({ 0L })
-        repeat(4) { attempts.record(false) }
-        attempts.record(true)
-        repeat(4) { attempts.record(false) }
-        assertTrue(attempts.allowed())
+    fun aLockFromBeforeARestartIsOver() {
+        val lock = PinLock(lockedUntilMs = 5_000_000)
+        assertEquals(0L, lock.remainingMs(20_000)) // the since-boot clock began again
     }
 }

@@ -16,12 +16,17 @@ from kidsmedia.deps import Device, get_clock, get_conn, get_settings, require_de
 from kidsmedia.errors import ApiError
 from kidsmedia.gems import book_gem_spends
 from kidsmedia.rules import Decision, extend_grace, grace_rule
-from kidsmedia.usage import Evaluator, active_grace, grace_rule_ids, local_now
+from kidsmedia.usage import (
+    SESSION_MAX_IDLE,
+    Evaluator,
+    active_grace,
+    grace_rule_ids,
+    local_now,
+)
 
 router = APIRouter(prefix="/api/play", tags=["device: playback"])
 
 HEARTBEAT_TOLERANCE_S = 5.0  # §3.3 upper bound: elapsed wall time + 5 s
-SESSION_RETENTION = timedelta(days=7)  # §6.1 play_sessions pruned after 7 days
 RESUME_RESET_FRACTION = 0.97  # §5.3 positions in the last 3 % are stored as 0
 GRACE_END_SLACK_MS = 2000  # §3.3a grace ends at position >= duration - 2 s
 
@@ -210,7 +215,7 @@ def start(
     )
     conn.execute(
         delete(play_sessions).where(
-            play_sessions.c.last_heartbeat_at < to_db(now - SESSION_RETENTION)
+            play_sessions.c.last_heartbeat_at < to_db(now - SESSION_MAX_IDLE)
         )
     )
     session_id = uuid.uuid4().hex
@@ -254,17 +259,18 @@ def heartbeat(
     clock: Clock = Depends(get_clock),
     settings: Settings = Depends(get_settings),
 ) -> HeartbeatOut:
+    now = clock.now()
     session = conn.execute(
         select(play_sessions).where(
             play_sessions.c.id == body.play_session_id,
             play_sessions.c.profile_id == device.profile_id,
             play_sessions.c.media_id == body.media_id,
+            play_sessions.c.last_heartbeat_at >= to_db(now - SESSION_MAX_IDLE),
         )
     ).first()
     if session is None:
         raise ApiError(404, "unknown_session")  # §3.3: the app calls /play/start again
     m, g = _media_and_group(conn, body.media_id)
-    now = clock.now()
     now_local = local_now(clock, settings)
     # §3.3: a session belongs to the day it started. Its time is booked to that day and
     # it keeps that day's limits after midnight; lockouts and blocks follow the clock

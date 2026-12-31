@@ -186,7 +186,8 @@ def test_the_stream_does_not_check_gems(
 ) -> None:
     """§16.2: like the item limit, because ExoPlayer preloads the next queue item."""
     cartoons = group(admin, "video", "Cartoons")
-    v1 = add_media(settings, audio_file, cartoons, 600, "v1")
+    v0, v1 = (add_media(settings, audio_file, cartoons, 600, n) for n in ("v0", "v1"))
+    assert tablet.start(v0)["allowed"]  # v1 is next in the queue
     gem_rule(admin, cartoons)
     assert tablet.start(v1)["reason"] == "gems"
     assert tablet.stream_status(v1) == 206

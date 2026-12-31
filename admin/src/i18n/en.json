@@ -36,6 +36,8 @@
     "password": "Password",
     "login": "Log in",
     "logout": "Log out",
+    "logoutEverywhere": "Log out everywhere",
+    "confirmLogoutEverywhere": "Log out of the admin in every browser, this one too? Tablets stay paired.",
     "wrong": "Wrong user name or password.",
     "rateLimited": "Too many attempts. Please wait a minute.",
     "sso": "Sign in with {{name}}",

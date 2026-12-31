@@ -20,10 +20,17 @@ install -d -m 0755 "$PREFIX"
 install -m 0644 "$HERE/docker-compose.yml" "$PREFIX/docker-compose.yml"
 
 if [[ ! -f "$PREFIX/.env" ]]; then
+    # The release to install: KIDSMEDIA_TAG from the environment, else the checkout's.
+    tag="${KIDSMEDIA_TAG:-$(git -c safe.directory='*' -C "$HERE" describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)}"
+    if [[ -z "$tag" ]]; then
+        echo "Can't tell which release to install. Run again with KIDSMEDIA_TAG set, e.g. KIDSMEDIA_TAG=0.15.0" >&2
+        exit 1
+    fi
     install -m 0600 "$HERE/.env.example" "$PREFIX/.env"
     password="$(head -c 24 /dev/urandom | base64 | tr -d '/+=' | head -c 24)"
     sed -i "s/^ADMIN_PASSWORD=.*/ADMIN_PASSWORD=${password}/" "$PREFIX/.env"
-    echo "Created $PREFIX/.env with a random admin password:"
+    sed -i "s/^KIDSMEDIA_TAG=.*/KIDSMEDIA_TAG=${tag#v}/" "$PREFIX/.env"
+    echo "Created $PREFIX/.env for release ${tag#v} with a random admin password:"
     echo "    ADMIN_PASSWORD=${password}"
     echo "Edit PUBLIC_URL and TZ there before the first start."
 fi

@@ -222,8 +222,11 @@ def test_unknown_or_pruned_session_is_404(
     assert r.status_code == 404 and r.json()["reason"] == "unknown_session"
     tablet.start(m)
     old = tablet.session
-    clock.advance(days=8)
-    tablet.start(m)  # a later start prunes sessions older than 7 days
+    clock.advance(hours=24, seconds=1)
+    beat = {"media_id": m, "play_session_id": old, "played_seconds_total": 99, "position_ms": 0}
+    r = admin.post("/api/play/heartbeat", headers=tablet.h, json=beat)
+    assert r.status_code == 404 and r.json()["reason"] == "unknown_session"
+    tablet.start(m)  # a later start prunes sessions idle for more than 24 hours
     with make_engine(settings.db_path).connect() as conn:
         assert (
             conn.execute(select(play_sessions.c.id).where(play_sessions.c.id == old)).first()
@@ -232,9 +235,43 @@ def test_unknown_or_pruned_session_is_404(
     r = admin.post(
         "/api/play/heartbeat",
         headers=tablet.h,
-        json={"media_id": m, "play_session_id": old, "played_seconds_total": 99, "position_ms": 0},
+        json=beat,
     )
     assert r.status_code == 404
+    assert seconds_today(settings, m) == 0
+
+
+def test_the_stream_needs_a_play_session(
+    admin: TestClient, tablet: Tablet, settings: Settings, audio_file: Path, clock: FixedClock
+) -> None:
+    """§5.3: a start in the group within the last 24 hours. The whole group, because the
+    player loads the next files of its queue before their start calls."""
+    music, videos = group(admin, "music", "Music"), group(admin, "video", "Videos")
+    m1 = add_media(settings, audio_file, music, 600, "m1")
+    m2 = add_media(settings, audio_file, music, 600, "m2")
+    v = add_media(settings, audio_file, videos, 600, "v")
+    r = admin.get(f"/api/media/{m1}/stream", headers=tablet.h)
+    assert r.status_code == 403 and r.json()["reason"] == "no_play_session"
+
+    tablet.start(m1)
+    assert tablet.stream_status(m1) == 206
+    assert tablet.stream_status(m2) == 206  # the next file in the queue
+    assert tablet.stream_status(v) == 403
+
+    # Another tablet of the same child has to start by itself.
+    code = admin.post("/api/admin/devices", json={"name": "Two"}).json()["pairing"]["code"]
+    other = bearer(admin.post("/api/pair", json={"code": code}).json()["token"])
+    assert admin.get(f"/api/media/{m1}/stream", headers=other).status_code == 403
+
+    clock.advance(hours=23)  # a long pause, then playing on
+    assert tablet.stream_status(m1) == 206
+    tablet.play(m1, 15)
+    clock.advance(hours=24)
+    assert tablet.stream_status(m1) == 206
+    clock.advance(seconds=1)
+    assert tablet.stream_status(m1) == 403
+    tablet.start(m1)
+    assert tablet.stream_status(m1) == 206
 
 
 def test_minute_limit_stops_playback_and_streaming(

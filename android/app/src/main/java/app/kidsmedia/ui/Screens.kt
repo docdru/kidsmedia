@@ -82,6 +82,7 @@ import app.kidsmedia.R
 import app.kidsmedia.activities.ActivitiesView
 import app.kidsmedia.data.LibraryGroup
 import app.kidsmedia.data.LibraryItem
+import app.kidsmedia.data.PAIRING_CODE_DIGITS
 import app.kidsmedia.data.ThumbRef
 import app.kidsmedia.playback.Block
 import app.kidsmedia.playback.NowPlaying
@@ -122,7 +123,7 @@ fun SetupScreen(error: SetupError?, busy: Boolean, onPair: (String, String) -> U
                 )
                 OutlinedTextField(
                     value = code,
-                    onValueChange = { code = it.filter(Char::isDigit).take(6) },
+                    onValueChange = { code = it.filter(Char::isDigit).take(PAIRING_CODE_DIGITS) },
                     label = { Text(stringResource(R.string.setup_code)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -141,7 +142,7 @@ fun SetupScreen(error: SetupError?, busy: Boolean, onPair: (String, String) -> U
                 }
                 Button(
                     onClick = { onPair(server, code) },
-                    enabled = !busy && server.isNotBlank() && code.length == 6,
+                    enabled = !busy && server.isNotBlank() && code.length == PAIRING_CODE_DIGITS,
                     modifier = Modifier.fillMaxWidth().height(56.dp)
                 ) {
                     if (busy) {

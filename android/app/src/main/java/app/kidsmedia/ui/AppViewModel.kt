@@ -34,7 +34,7 @@ import app.kidsmedia.data.PairRequest
 import app.kidsmedia.data.Pairing
 import app.kidsmedia.data.PendingPhoto
 import app.kidsmedia.data.Pin
-import app.kidsmedia.data.PinAttempts
+import app.kidsmedia.data.PinLock
 import app.kidsmedia.data.ReadQuestion
 import app.kidsmedia.data.Rewards
 import app.kidsmedia.data.ServerUrl
@@ -204,7 +204,8 @@ class AppViewModel(private val graph: Graph) : ViewModel() {
     private val _pinError = MutableStateFlow<PinError?>(null)
     val pinError: StateFlow<PinError?> = _pinError.asStateFlow()
 
-    private val attempts = PinAttempts({ SystemClock.elapsedRealtime() })
+    /** One PIN check at a time, so every try sees the count of the one before. */
+    private val pinCheck = Mutex()
 
     private val _update = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val update: StateFlow<UpdateState> = _update.asStateFlow()
@@ -853,23 +854,31 @@ class AppViewModel(private val graph: Graph) : ViewModel() {
     }
 
     fun checkPin(pin: String) {
-        if (!attempts.allowed()) {
-            _pinError.value = PinError.Locked((attempts.lockedForMs() + 999) / 1000)
-            return
-        }
         viewModelScope.launch {
-            val ok = withContext(Dispatchers.Default) { Pin.verify(pin, pinHash.value) }
-            attempts.record(ok)
-            if (ok) {
-                _pinError.value = null
-                _screen.value = Screen.Settings
-                loadDevice()
-            } else {
-                val locked = attempts.lockedForMs()
-                _pinError.value = if (locked > 0) PinError.Locked((locked + 999) / 1000) else PinError.Wrong
+            pinCheck.withLock {
+                val before = graph.prefs.pinLock()
+                val now = SystemClock.elapsedRealtime()
+                if (before.remainingMs(now) > 0) {
+                    _pinError.value = lockedError(before.remainingMs(now))
+                    return@withLock
+                }
+                // Counted before the check, so a try can't get lost with the app.
+                val failed = before.afterFailure(now)
+                graph.prefs.savePinLock(failed)
+                if (withContext(Dispatchers.Default) { Pin.verify(pin, pinHash.value) }) {
+                    graph.prefs.savePinLock(PinLock())
+                    _pinError.value = null
+                    _screen.value = Screen.Settings
+                    loadDevice()
+                } else {
+                    val locked = failed.remainingMs(SystemClock.elapsedRealtime())
+                    _pinError.value = if (locked > 0) lockedError(locked) else PinError.Wrong
+                }
             }
         }
     }
+
+    private fun lockedError(remainingMs: Long) = PinError.Locked((remainingMs + 999) / 1000)
 
     /** First run (§8.6) and "Change PIN": the same 4 digits twice. */
     fun setPin(first: String, second: String) {

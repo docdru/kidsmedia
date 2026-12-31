@@ -38,8 +38,11 @@ def tokens_equal(a: str, b: str) -> bool:
     return hmac.compare_digest(a.encode(), b.encode())
 
 
+PAIRING_CODE_DIGITS = 8  # the app has the same number (PAIRING_CODE_DIGITS in Dto.kt)
+
+
 def new_pairing_code() -> str:
-    return f"{secrets.randbelow(1_000_000):06d}"
+    return f"{secrets.randbelow(10**PAIRING_CODE_DIGITS):0{PAIRING_CODE_DIGITS}d}"
 
 
 class RateLimiter:

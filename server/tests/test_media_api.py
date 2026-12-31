@@ -201,6 +201,7 @@ def test_library_stream_and_thumbs_for_device(
     )
 
     # Range streaming (no nginx in tests: ACCEL_REDIRECT=false)
+    admin.post("/api/play/start", json={"media_id": item["id"]}, headers=bearer(device_token))
     r = admin.get(
         f"/api/media/{item['id']}/stream", headers={**bearer(device_token), "Range": "bytes=0-99"}
     )
@@ -219,6 +220,7 @@ def test_accel_redirect_headers(
     settings.accel_redirect = True
     gid = group(admin)
     item = upload(admin, gid, files["with_art"])
+    admin.post("/api/play/start", json={"media_id": item["id"]}, headers=bearer(device_token))
     r = admin.get(f"/api/media/{item['id']}/stream", headers=bearer(device_token))
     assert r.headers["x-accel-redirect"].startswith(f"/_media/{gid}/") and r.content == b""
     url = admin.get(f"/api/admin/media/{item['id']}").json()["thumb"]["url"]

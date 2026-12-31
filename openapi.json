@@ -3458,7 +3458,7 @@
             "title": "App Version"
           },
           "code": {
-            "pattern": "^\\d{6}$",
+            "pattern": "^\\d{8}$",
             "title": "Code",
             "type": "string"
           },
@@ -7130,7 +7130,7 @@
         ]
       },
       "post": {
-        "description": "Create a tablet entry and a 6-digit pairing code valid for 15 minutes.",
+        "description": "Create a tablet entry and an 8-digit pairing code valid for 15 minutes.",
         "operationId": "create_device_api_admin_devices_post",
         "requestBody": {
           "content": {
@@ -8072,6 +8072,21 @@
           }
         },
         "summary": "Logout",
+        "tags": [
+          "admin: auth"
+        ]
+      }
+    },
+    "/api/admin/logout-everywhere": {
+      "post": {
+        "description": "End every session of this account, in all browsers (SPEC §7). Tablets stay paired.",
+        "operationId": "logout_everywhere_api_admin_logout_everywhere_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Logout Everywhere",
         "tags": [
           "admin: auth"
         ]
@@ -10430,7 +10445,7 @@
     },
     "/api/media/{media_id}/stream": {
       "get": {
-        "description": "Range streaming with the same rules as start/heartbeat (SPEC §5.3).\n\nThe item limit, the listening budget and the gems are skipped (ExoPlayer preloads\nthe next queue item before its start call, §16.2), and an active grace keeps the\nplaying item streamable through lockouts and minute limits (§3.3a). Admin previews\naren't rule-checked.",
+        "description": "Range streaming with the same rules as start/heartbeat (SPEC §5.3).\n\nThe item limit, the listening budget and the gems are skipped (ExoPlayer preloads\nthe next queue item before its start call, §16.2), and an active grace keeps the\nplaying item streamable through lockouts and minute limits (§3.3a). The tablet must\nhave started a file of the group (§5.3). Admin previews aren't checked.",
         "operationId": "stream_api_media__media_id__stream_get",
         "parameters": [
           {
@@ -10495,7 +10510,7 @@
     },
     "/api/pair": {
       "post": {
-        "description": "Exchange a single-use 6-digit code for a device token (SPEC §5.1, §7).",
+        "description": "Exchange a single-use 8-digit code for a device token (SPEC §5.1, §7).",
         "operationId": "pair_api_pair_post",
         "requestBody": {
           "content": {

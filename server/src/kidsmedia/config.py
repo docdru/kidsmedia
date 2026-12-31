@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from kidsmedia.webdav import check_url
@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     admin_user: str = "admin"
     admin_password: str = ""
     session_days: int = 30
+    # With single sign-on a session is short: signing in again asks the provider, so an
+    # account closed there loses the admin the same day (SPEC §7.1).
+    sso_session_hours: int = Field(default=12, ge=1)
 
     @field_validator("packs_webdav_url")
     @classmethod
@@ -61,6 +64,15 @@ class Settings(BaseSettings):
     oidc_client_secret: str = ""
     oidc_allowed_users: str = ""
     oidc_allowed_groups: str = ""
+
+    @field_validator("oidc_issuer")
+    @classmethod
+    def _https_issuer(cls, value: str) -> str:
+        value = value.strip()
+        if value and not value.startswith("https://"):
+            raise ValueError("OIDC_ISSUER must be an https:// URL")
+        return value
+
     # Name on the sign-in button.
     oidc_label: str = "Authelia"
 

@@ -136,3 +136,39 @@ it("explains a refused single sign-on and cleans the URL", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("This account has no access");
   expect(window.location.search).toBe("");
 });
+
+it("logs out everywhere after asking", async () => {
+  let loggedIn = true;
+  const fetchMock = serve((url) => {
+    if (url === "/api/admin/logout-everywhere") {
+      loggedIn = false;
+      return new Response(null, { status: 204 });
+    }
+    if (url === "/api/admin/me") return loggedIn ? json(ME) : json({ reason: "not_authenticated" }, 401);
+    return json([]);
+  });
+  const confirm = vi.fn(() => false);
+  vi.stubGlobal("confirm", confirm);
+  renderApp();
+  const button = await screen.findByRole("button", { name: "Log out everywhere" });
+  fireEvent.click(button);
+  expect(fetchMock.mock.calls.some(([u]) => u === "/api/admin/logout-everywhere")).toBe(false);
+  confirm.mockReturnValue(true);
+  fireEvent.click(button);
+  expect(await screen.findByLabelText("Password")).toBeInTheDocument();
+});
+
+it("shows the login form after logging out", async () => {
+  let loggedIn = true;
+  serve((url) => {
+    if (url === "/api/admin/logout") {
+      loggedIn = false;
+      return new Response(null, { status: 204 });
+    }
+    if (url === "/api/admin/me") return loggedIn ? json(ME) : json({ reason: "not_authenticated" }, 401);
+    return json([]);
+  });
+  renderApp();
+  fireEvent.click(await screen.findByRole("button", { name: "Log out" }));
+  expect(await screen.findByLabelText("Password")).toBeInTheDocument();
+});

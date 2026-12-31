@@ -49,7 +49,7 @@ Docker on a Linux server behind the existing host nginx (Let's Encrypt). App and
 
 ## Setting up the tablet
 
-1. Install the APK and open the app. Enter your server address and the 6-digit code from the admin page (Tablets → Pair new tablet).
+1. Install the APK and open the app. Enter your server address and the 8-digit code from the admin page (Tablets → Pair new tablet).
 2. Choose a 4-digit parent PIN. Hold the small dot in the top-right corner of the home screen for 2 seconds to reach the settings (server, tablet name, change PIN, pair again). Your child picks the app's language with the flags on the home screen.
 3. Keep your child inside the app with one of these (SPEC §4.3):
    - **Screen pinning** (Settings → Security → App pinning, wording varies by maker): open Kids Media, open the app overview and pin it. Unpinning asks for the device PIN.

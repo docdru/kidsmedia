@@ -71,6 +71,7 @@ def _admin_from_cookie(
         select(
             admin_sessions.c.id,
             admin_sessions.c.csrf_token,
+            admin_sessions.c.created_at,
             admin_sessions.c.expires_at,
             admin_sessions.c.method,
             admin_sessions.c.sso_groups,
@@ -81,12 +82,17 @@ def _admin_from_cookie(
         .join(admin_users, admin_users.c.id == admin_sessions.c.user_id)
         .where(admin_sessions.c.token_hash == hash_token(token))
     ).first()
-    if row is None or row.expires_at <= to_db(clock.now()):
+    now = to_db(clock.now())
+    if row is None or row.expires_at <= now:
         return None
     if settings.oidc_enabled:
         # SSO on (SPEC §7.1): password sessions no longer count, and an account taken off
         # OIDC_ALLOWED_USERS / _GROUPS loses access at the next request after a restart.
         if row.method != "sso":
+            return None
+        # From the sign-in, not the stored expiry: a shorter SSO_SESSION_HOURS also holds
+        # for sessions that are already open.
+        if row.created_at + timedelta(hours=settings.sso_session_hours) <= now:
             return None
         if not settings.oidc_allows(row.username, set(row.sso_groups or [])):
             return None

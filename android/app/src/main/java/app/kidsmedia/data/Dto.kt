@@ -22,6 +22,9 @@ fun Params.string(key: String): String? = (this[key] as? JsonPrimitive)?.takeUnl
 
 fun Params.int(key: String): Int? = (this[key] as? JsonPrimitive)?.intOrNull
 
+/** Digits of a pairing code (SPEC §5.1), the same as on the server. */
+const val PAIRING_CODE_DIGITS = 8
+
 @Serializable
 data class PairRequest(
     val code: String,

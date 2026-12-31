@@ -17,7 +17,7 @@ def test_pairing_flow(admin: TestClient, settings: Settings) -> None:
     created = admin.post("/api/admin/devices", json={"name": "Kids tablet"}).json()
     assert created["status"] == "waiting_for_pairing"
     code = created["pairing"]["code"]
-    assert len(code) == 6 and code.isdigit()
+    assert len(code) == 8 and code.isdigit()
 
     r = admin.post("/api/pair", json={"code": code, "app_version": "1.0.0"})
     token = r.json()["token"]
@@ -33,6 +33,11 @@ def test_pairing_flow(admin: TestClient, settings: Settings) -> None:
     # stored hashed (SPEC §7)
     with make_engine(settings.db_path).connect() as conn:
         assert conn.execute(select(devices.c.token_hash)).scalar_one() != token
+
+
+def test_a_code_of_another_length_is_refused(client: TestClient) -> None:
+    for bad in ("123456", "1234567", "123456789", "1234567a"):
+        assert client.post("/api/pair", json={"code": bad}).status_code == 422, bad
 
 
 def test_code_expires_after_15_minutes(admin: TestClient, clock: FixedClock) -> None:
@@ -75,8 +80,8 @@ def test_bad_tokens(client: TestClient) -> None:
 
 def test_pair_is_rate_limited(client: TestClient) -> None:
     for _ in range(5):
-        client.post("/api/pair", json={"code": "000000"})
-    assert client.post("/api/pair", json={"code": "000000"}).status_code == 429
+        client.post("/api/pair", json={"code": "00000000"})
+    assert client.post("/api/pair", json={"code": "00000000"}).status_code == 429
 
 
 def test_volume_cap_reaches_the_tablet(admin: TestClient, device_token: str) -> None:
@@ -113,7 +118,7 @@ def test_wrong_codes_from_many_addresses_stop_pairing(admin: TestClient, app: Fa
     addresses (or with a forged one) doesn't get more tries. While the limit is reached,
     even the right code is refused; it works again afterwards."""
     code = admin.post("/api/admin/devices", json={}).json()["pairing"]["code"]
-    wrong = "000000" if code != "000000" else "111111"
+    wrong = "00000000" if code != "00000000" else "11111111"
     for i in range(20):
         app.state.pair_limiter = RateLimiter(limit=5, window=60)  # a new address each time
         assert admin.post("/api/pair", json={"code": wrong}).status_code == 400, i

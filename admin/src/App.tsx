@@ -85,13 +85,27 @@ function Main({ me }: { me: Me }) {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
+  const signedOut = () => {
+    setCsrfToken(null);
+    // Not clear(): it would drop "me" too, and the page would stay as it is.
+    queryClient.setQueryData(["me"], null);
+    queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" });
+  };
+
   const logout = useMutation({
     mutationFn: () => api<void>("POST", "/api/admin/logout"),
-    onSettled: () => {
-      setCsrfToken(null);
-      queryClient.clear();
-      queryClient.setQueryData(["me"], null);
+    onSettled: signedOut,
+  });
+
+  const logoutEverywhere = useMutation({
+    mutationFn: async () => {
+      try {
+        await api<void>("POST", "/api/admin/logout-everywhere");
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 401)) throw e; // 401: already ended elsewhere
+      }
     },
+    onSuccess: signedOut,
   });
 
   const switchLanguage = (locale: Locale) => {
@@ -136,8 +150,23 @@ function Main({ me }: { me: Me }) {
           <button type="button" className="link" onClick={() => logout.mutate()} title={me.username}>
             {t("auth.logout")}
           </button>
+          <button
+            type="button"
+            className="link"
+            disabled={logoutEverywhere.isPending}
+            onClick={() => {
+              if (window.confirm(t("auth.confirmLogoutEverywhere"))) logoutEverywhere.mutate();
+            }}
+          >
+            {t("auth.logoutEverywhere")}
+          </button>
         </div>
       </header>
+      {logoutEverywhere.isError && (
+        <p role="alert" className="error center">
+          {t("common.serverDown")}
+        </p>
+      )}
       <main className="content">
         {tab === "library" && <Library />}
         {tab === "rules" && <Rules />}

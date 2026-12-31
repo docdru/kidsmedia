@@ -37,11 +37,9 @@ jobs:
         with:
           context: .
           load: true
-          # :latest is what a fresh .env from install.sh asks for; compose finds it
-          # locally, so nothing is pulled from GHCR.
-          tags: |
-            ghcr.io/${{ github.repository }}:latest
-            ghcr.io/${{ github.repository }}:e2e
+          # The tag install.sh gets below; compose finds it locally, so nothing is
+          # pulled from GHCR.
+          tags: ghcr.io/${{ github.repository }}:e2e
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -66,7 +64,7 @@ jobs:
           # As the install output suggests: let nginx (www-data) read the data folder.
           sudo groupadd --system --gid 10001 kidsmedia
           sudo usermod -aG kidsmedia www-data
-          sudo KM_SKIP_PULL=1 ./deploy/install.sh
+          sudo KM_SKIP_PULL=1 KIDSMEDIA_TAG=e2e ./deploy/install.sh
           test -f /etc/nginx/snippets/kidsmedia.conf
           password="$(sudo sed -n 's/^ADMIN_PASSWORD=//p' /opt/kidsmedia/.env)"
           echo "::add-mask::$password"

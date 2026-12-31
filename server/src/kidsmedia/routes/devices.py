@@ -118,7 +118,7 @@ def create_device(
     conn: Connection = Depends(get_conn, scope="function"),
     clock: Clock = Depends(get_clock),
 ) -> DeviceOut:
-    """Create a tablet entry and a 6-digit pairing code valid for 15 minutes."""
+    """Create a tablet entry and an 8-digit pairing code valid for 15 minutes."""
     device_id = insert_id(
         conn.execute(
             insert(devices).values(

@@ -36,6 +36,8 @@
     "password": "Passwort",
     "login": "Anmelden",
     "logout": "Abmelden",
+    "logoutEverywhere": "Überall abmelden",
+    "confirmLogoutEverywhere": "In allen Browsern von der Verwaltung abmelden, auch in diesem? Tablets bleiben gekoppelt.",
     "wrong": "Benutzername oder Passwort falsch.",
     "rateLimited": "Zu viele Versuche. Bitte warte eine Minute.",
     "sso": "Mit {{name}} anmelden",

@@ -43,6 +43,8 @@ class Prefs(private val context: Context, scope: CoroutineScope) : Credentials {
     private val urlKey = stringPreferencesKey("server_url")
     private val tokenKey = stringPreferencesKey("device_token")
     private val pinKey = stringPreferencesKey("parent_pin")
+    private val pinFailuresKey = intPreferencesKey("parent_pin_failures")
+    private val pinLockedUntilKey = longPreferencesKey("parent_pin_locked_until")
     private val autoCheckedKey = longPreferencesKey("auto_update_checked_at")
     private val autoAttemptedKey = intPreferencesKey("auto_update_attempted_code")
     private val maxVolumeKey = intPreferencesKey("max_volume_percent")
@@ -89,6 +91,17 @@ class Prefs(private val context: Context, scope: CoroutineScope) : Credentials {
     suspend fun savePin(pin: String) {
         val hashed = withContext(Dispatchers.Default) { Pin.hash(pin) }
         context.dataStore.edit { it[pinKey] = hashed }
+    }
+
+    suspend fun pinLock(): PinLock = context.dataStore.data.first().let {
+        PinLock(it[pinFailuresKey] ?: 0, it[pinLockedUntilKey] ?: 0L)
+    }
+
+    suspend fun savePinLock(lock: PinLock) {
+        context.dataStore.edit {
+            it[pinFailuresKey] = lock.failures
+            it[pinLockedUntilKey] = lock.lockedUntilMs
+        }
     }
 
     suspend fun saveVolume(percent: Int?, outputs: List<OutputCap>) {
