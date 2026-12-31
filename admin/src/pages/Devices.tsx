@@ -284,7 +284,7 @@ export default function Devices() {
             <div className="pairing">
               <p>{t("devices.enterCode")}</p>
               <output className="code" aria-label={t("devices.code")}>
-                {d.pairing.code}
+                {d.pairing.code.replace(/(\d{4})(?=\d)/, "$1 ")}
               </output>
               <p className="muted">
                 {t("devices.expiresIn", {

@@ -257,6 +257,30 @@ class Evaluator:
         return with_boost(decision, self.boost, group_id, self.now) if boost else decision
 
 
+# §3.3: a session without progress for this long is over. The heartbeat answers 404 (the app
+# starts again) and the stream needs a new start.
+SESSION_MAX_IDLE = timedelta(hours=24)
+
+
+def has_play_session(conn: Connection, device_id: int, group_id: int, now: datetime) -> bool:
+    """§5.3: the tablet has a session that isn't over for a file of this group. Not for this
+    very file: ExoPlayer loads the next files of the queue, which is one group, before
+    their start calls."""
+    return (
+        conn.execute(
+            select(play_sessions.c.id)
+            .join(media, media.c.id == play_sessions.c.media_id)
+            .where(
+                play_sessions.c.device_id == device_id,
+                media.c.group_id == group_id,
+                play_sessions.c.last_heartbeat_at >= to_db(now - SESSION_MAX_IDLE),
+            )
+            .limit(1)
+        ).first()
+        is not None
+    )
+
+
 RUNNING_SESSION = timedelta(minutes=10)
 
 

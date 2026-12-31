@@ -14,7 +14,7 @@
     <string name="ok">OK</string>
 
     <string name="setup_title">Tablet einrichten</string>
-    <string name="setup_help">Frag deine Eltern nach der Serveradresse und dem 6-stelligen Code aus der Verwaltung.</string>
+    <string name="setup_help">Frag deine Eltern nach der Serveradresse und dem 8-stelligen Code aus der Verwaltung.</string>
     <string name="setup_server">Serveradresse</string>
     <string name="setup_code">Kopplungscode</string>
     <string name="setup_pair">Verbinden</string>

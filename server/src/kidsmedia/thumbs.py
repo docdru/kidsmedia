@@ -22,6 +22,13 @@ Image.MAX_IMAGE_PIXELS = 50_000_000  # SPEC §6.4: decompression-bomb limit
 SIZES: dict[str, int] = {"sm": 160, "md": 480, "lg": 1024}
 WEBP_QUALITY = 82
 MAX_IMAGE_UPLOAD_BYTES = 20 * 1024 * 1024
+IMAGE_FORMATS = ("JPEG", "PNG", "WEBP")  # what the admin and the tablet's camera send
+
+# ffprobe and ffmpeg read uploaded files: only local files, and only these containers.
+# The ones the server accepts (§6.3) ...
+MEDIA_FORMATS = ("mov", "mp3", "ogg")
+# ... and common ones ffprobe may name, so the parent reads how to convert the file.
+PROBE_FORMATS = (*MEDIA_FORMATS, "aac", "avi", "flac", "matroska", "wav")
 
 AUDIO_CODECS = {"mp3", "aac", "opus", "vorbis"}
 VIDEO_CODECS = {"h264"}
@@ -57,6 +64,11 @@ class Kind:
     ext: str
 
 
+def _input_limits(formats: tuple[str, ...]) -> list[str]:
+    """Options for the input that follows them on an ffprobe or ffmpeg command line."""
+    return ["-protocol_whitelist", "file", "-format_whitelist", ",".join(formats)]
+
+
 def probe(path: Path) -> Probe:
     try:
         out = subprocess.run(
@@ -68,6 +80,7 @@ def probe(path: Path) -> Probe:
                 "json",
                 "-show_format",
                 "-show_streams",
+                *_input_limits(PROBE_FORMATS),
                 str(path),
             ],
             capture_output=True,
@@ -153,14 +166,17 @@ def is_faststart(path: Path) -> bool:
 def make_faststart(path: Path) -> None:
     """Move the moov atom to the front without re-encoding (SPEC §6.3 'optimize')."""
     tmp = path.with_suffix(".faststart" + path.suffix)
-    _ffmpeg(["-i", str(path), "-map", "0", "-c", "copy", "-movflags", "+faststart", str(tmp)])
+    _ffmpeg(path, ["-map", "0", "-c", "copy", "-movflags", "+faststart", str(tmp)])
     tmp.replace(path)
 
 
-def _ffmpeg(args: list[str], timeout: int = 120) -> bytes:
+def _ffmpeg(path: Path, args: list[str], seek_s: float | None = None, timeout: int = 120) -> bytes:
+    """Run ffmpeg on an uploaded file; `args` are the output options."""
+    seek = [] if seek_s is None else ["-ss", f"{seek_s:.3f}"]
+    source = [*seek, *_input_limits(MEDIA_FORMATS), "-i", str(path)]
     try:
         return subprocess.run(
-            ["ffmpeg", "-v", "error", "-nostdin", "-y", *args],
+            ["ffmpeg", "-v", "error", "-nostdin", "-y", *source, *args],
             capture_output=True,
             check=True,
             timeout=timeout,
@@ -176,7 +192,7 @@ def open_image(data: bytes) -> Image.Image:
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
-            img: Image.Image = Image.open(io.BytesIO(data))
+            img: Image.Image = Image.open(io.BytesIO(data), formats=IMAGE_FORMATS)
             img.load()
     except (
         OSError,
@@ -230,9 +246,8 @@ def embedded_picture(path: Path, p: Probe) -> Image.Image | None:
     if p.attached_pic_index is not None:
         try:
             data = _ffmpeg(
+                path,
                 [
-                    "-i",
-                    str(path),
                     "-map",
                     f"0:{p.attached_pic_index}",
                     "-frames:v",
@@ -242,7 +257,7 @@ def embedded_picture(path: Path, p: Probe) -> Image.Image | None:
                     "-vcodec",
                     "png",
                     "-",
-                ]
+                ],
             )
             return open_image(data)
         except MediaError:
@@ -260,11 +275,8 @@ def frame_at(
 ) -> Image.Image:
     vf = f"thumbnail=120,scale={width}:-2" if pick_representative else f"scale={width}:-2"
     data = _ffmpeg(
+        path,
         [
-            "-ss",
-            f"{max(t_s, 0):.3f}",
-            "-i",
-            str(path),
             "-vf",
             vf,
             "-frames:v",
@@ -274,7 +286,8 @@ def frame_at(
             "-vcodec",
             "png",
             "-",
-        ]
+        ],
+        seek_s=max(t_s, 0),
     )
     if not data:
         raise MediaError("ffmpeg_failed")

@@ -46,25 +46,23 @@ object Pin {
     }
 }
 
-/** Wrong PINs lock the pad for a while (5 tries, then 60 s), so a child can't just try all 10 000. */
-class PinAttempts(private val clock: () -> Long, private val maxTries: Int = 5, private val lockMs: Long = 60_000) {
-    private var failures = 0
-    private var lockedUntil = 0L
+/**
+ * Wrong PINs lock the pad for a while (5 tries, then 60 s), so a child can't just try all 10 000.
+ * Kept in [Prefs], so closing the app changes nothing. [lockedUntilMs] is on the since-boot clock,
+ * which the tablet's date and time settings don't move.
+ */
+data class PinLock(val failures: Int = 0, val lockedUntilMs: Long = 0L) {
+    /**
+     * How long the pad stays locked. An end further away than a lock lasts is from before a
+     * restart of the tablet, which takes about as long as the lock: it is over.
+     */
+    fun remainingMs(nowMs: Long): Long = (lockedUntilMs - nowMs).takeIf { it in 1..LOCK_MS } ?: 0L
 
-    fun lockedForMs(): Long = maxOf(0L, lockedUntil - clock())
+    fun afterFailure(nowMs: Long): PinLock =
+        if (failures + 1 >= MAX_TRIES) PinLock(0, nowMs + LOCK_MS) else PinLock(failures + 1)
 
-    /** Returns true when the attempt may be checked at all. */
-    fun allowed(): Boolean = lockedForMs() == 0L
-
-    fun record(success: Boolean) {
-        if (success) {
-            failures = 0
-            return
-        }
-        failures++
-        if (failures >= maxTries) {
-            failures = 0
-            lockedUntil = clock() + lockMs
-        }
+    companion object {
+        const val MAX_TRIES = 5
+        const val LOCK_MS = 60_000L
     }
 }

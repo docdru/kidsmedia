@@ -1,12 +1,15 @@
+from datetime import datetime
 from pathlib import Path
 
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import func, insert, select
 
 from kidsmedia.clock import FixedClock
 from kidsmedia.config import Settings
 from kidsmedia.db import admin_users, make_engine
 from kidsmedia.main import create_app
+from kidsmedia.security import hash_password
 from tests.conftest import ADMIN_PASSWORD
 
 
@@ -56,6 +59,32 @@ def test_session_expires(admin: TestClient, clock: FixedClock) -> None:
 def test_logout(admin: TestClient) -> None:
     assert admin.post("/api/admin/logout").status_code == 204
     assert admin.get("/api/admin/me").status_code == 401
+
+
+def test_logout_everywhere(
+    admin: TestClient, app: FastAPI, settings: Settings, device_token: str
+) -> None:
+    with make_engine(settings.db_path).begin() as conn:
+        conn.execute(
+            insert(admin_users).values(
+                username="other",
+                password_hash=hash_password(ADMIN_PASSWORD),
+                created_at=datetime(2026, 11, 1),
+            )
+        )
+    phone, other = TestClient(app), TestClient(app)
+    phone.post("/api/admin/login", json={"username": "admin", "password": ADMIN_PASSWORD})
+    other.post("/api/admin/login", json={"username": "other", "password": ADMIN_PASSWORD})
+    assert phone.post("/api/admin/logout-everywhere").status_code == 403  # needs CSRF
+    assert phone.get("/api/admin/me").status_code == 200
+
+    assert admin.post("/api/admin/logout-everywhere").status_code == 204
+    assert admin.get("/api/admin/me").status_code == 401
+    assert phone.get("/api/admin/me").status_code == 401
+    # Other accounts and the tablets are not affected.
+    assert other.get("/api/admin/me").status_code == 200
+    bearer = {"Authorization": f"Bearer {device_token}"}
+    assert phone.get("/api/me", headers=bearer).status_code == 200
 
 
 def test_locale_is_remembered(admin: TestClient) -> None:

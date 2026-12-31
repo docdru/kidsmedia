@@ -1,5 +1,11 @@
 # Deployment notes
 
+## Update
+
+Set `KIDSMEDIA_TAG` in `/opt/kidsmedia/.env` to the new release, then `cd /opt/kidsmedia && sudo docker compose pull && sudo docker compose up -d`. The tag is required: `docker compose` stops with a message when it is missing.
+
+## Install
+
 Installation and nginx: see `install.sh`, `docker-compose.yml`, `nginx/kidsmedia.conf` and SPEC §4.1. Settings: `.env.example`.
 
 ## Check the nginx routing
@@ -59,9 +65,9 @@ The admin can sign in through Authelia's OpenID Connect provider. Once it is on,
    OIDC_ALLOWED_GROUPS=                  # … and/or groups, e.g. kidsmedia-admins
    ```
 
-   Then `cd /opt/kidsmedia && sudo docker compose up -d`. The log says `Single sign-on with … is on`, or names what is missing.
+   `OIDC_ISSUER` must start with `https://`, or the server doesn't start. Then `cd /opt/kidsmedia && sudo docker compose up -d`. The log says `Single sign-on with … is on`, or names what is missing.
 
-To give someone access, add their account (or add them to an allowed group in Authelia) and restart the container. To take it away, remove them and restart: their open sessions end at once. To go back to the password, empty `OIDC_ISSUER` and restart; the first admin account from `ADMIN_PASSWORD` still exists.
+To give someone access, add their account (or add them to an allowed group in Authelia) and restart the container. To take it away, remove them and restart: their open sessions end at once. An account removed only in Authelia loses access when its session ends, after `SSO_SESSION_HOURS` (default 12) at the latest. To go back to the password, empty `OIDC_ISSUER` and restart; the first admin account from `ADMIN_PASSWORD` still exists.
 
 nginx needs no change: the sign-in routes are under `/api/`. The server must reach Authelia over HTTPS (`OIDC_ISSUER`); if both run on the same host behind the host nginx, check that the container can resolve and reach that address.
 

@@ -1,5 +1,6 @@
 """Thumbnail pipeline (SPEC §6.4) against real ffmpeg-generated files."""
 
+import io
 from pathlib import Path
 
 import pytest
@@ -142,6 +143,36 @@ def test_open_image_limits() -> None:
     with pytest.raises(thumbs.MediaError) as err:
         thumbs.open_image(b"0" * (thumbs.MAX_IMAGE_UPLOAD_BYTES + 1))
     assert err.value.reason == "image_too_large"
+
+
+def test_only_jpeg_png_and_webp_are_decoded() -> None:
+    for fmt in ("JPEG", "PNG", "WEBP"):
+        buf = io.BytesIO()
+        Image.new("RGB", (8, 8), "red").save(buf, fmt)
+        assert thumbs.open_image(buf.getvalue()).size == (8, 8), fmt
+    for fmt in ("GIF", "BMP", "TIFF", "PPM"):
+        buf = io.BytesIO()
+        Image.new("RGB", (8, 8), "red").save(buf, fmt)
+        with pytest.raises(thumbs.MediaError) as err:
+            thumbs.open_image(buf.getvalue())
+        assert err.value.reason == "bad_image", fmt
+
+
+def test_only_media_containers_are_probed(tmp_path: Path) -> None:
+    """Another format isn't read at all; a container the parent can convert is still
+    recognised, so the answer says how."""
+    animation = tmp_path / "a.gif"
+    Image.new("RGB", (8, 8), "red").save(animation)
+    with pytest.raises(thumbs.MediaError) as err:
+        thumbs.probe(animation)
+    assert err.value.reason == "unreadable_file"
+
+    song = fx.mp3(tmp_path / "song.mp3", seconds=1)
+    for name in ("a.flac", "a.wav", "a.mkv"):
+        fx.ff("-i", str(song), str(tmp_path / name))
+        with pytest.raises(thumbs.MediaError) as err:
+            thumbs.classify(thumbs.probe(tmp_path / name))
+        assert err.value.reason == "unsupported_format", name
 
 
 def test_decompression_bomb_is_rejected(tmp_path: Path) -> None:

@@ -11,6 +11,7 @@ from kidsmedia import __version__, running_version, speech
 from kidsmedia.bootstrap import bootstrap
 from kidsmedia.clock import Clock
 from kidsmedia.config import Settings, get_settings
+from kidsmedia.csp import CspMiddleware
 from kidsmedia.db import make_engine, migrate
 from kidsmedia.errors import install_error_handler
 from kidsmedia.limits import BodyLimitMiddleware
@@ -89,7 +90,15 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         finally:
             worker.stop()
 
-    app = FastAPI(title="Kids Media", version=__version__, lifespan=lifespan)
+    # No API pages on the server: the schema is openapi.json in the repository.
+    app = FastAPI(
+        title="Kids Media",
+        version=__version__,
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
     app.state.settings = settings
     app.state.speech = worker
     app.state.clock = clock
@@ -97,11 +106,12 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.state.login_limiter = RateLimiter(limit=5, window=60)
     app.state.oidc = OidcClient(settings)  # single sign-on (SPEC §7.1); unused while off
     app.state.pair_limiter = RateLimiter(limit=5, window=60)
-    # Wrong pairing codes from all addresses together (SPEC §7): a 6-digit code must not
-    # depend on per-address limits alone. 20 a minute is 300 guesses in a code's 15 minutes.
+    # Wrong pairing codes from all addresses together (SPEC §7): a code must not depend
+    # on per-address limits alone. 20 a minute is 300 guesses in a code's 15 minutes.
     app.state.pair_failure_limiter = RateLimiter(limit=20, window=60)
     install_error_handler(app)
     app.add_middleware(BodyLimitMiddleware)
+    app.add_middleware(CspMiddleware)
 
     app.include_router(router)
     for module in (

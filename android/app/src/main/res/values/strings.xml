@@ -16,7 +16,7 @@
 
     <!-- First run (SPEC §8.6) -->
     <string name="setup_title">Set up this tablet</string>
-    <string name="setup_help">Ask your parents for the server address and the 6-digit code from the admin page.</string>
+    <string name="setup_help">Ask your parents for the server address and the 8-digit code from the admin page.</string>
     <string name="setup_server">Server address</string>
     <string name="setup_code">Pairing code</string>
     <string name="setup_pair">Connect</string>

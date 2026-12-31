@@ -48,8 +48,6 @@ def bootstrap(engine: Engine, settings: Settings, clock: Clock) -> None:
 def _check_oidc(settings: Settings) -> None:
     """Say at start-up what would make every single sign-on fail (SPEC §7.1)."""
     log.info("Single sign-on with %s is on; the password login is off", settings.oidc_issuer)
-    if not settings.oidc_issuer.startswith("https://"):
-        log.error("OIDC_ISSUER must be an https:// URL")
     if not settings.oidc_client_secret:
         log.error("OIDC_CLIENT_SECRET is not set: sign-in will fail")
     if not settings.oidc_users and not settings.oidc_groups:

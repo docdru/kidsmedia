@@ -9,6 +9,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from sqlalchemy import insert, select
 
 from kidsmedia.clock import FixedClock
@@ -246,6 +247,35 @@ def test_sso_account_has_no_usable_password(settings: Settings, clock: FixedCloc
     with TestClient(app) as c:
         r = c.post("/api/admin/login", json={"username": "papa", "password": "x"})
         assert r.status_code == 401
+
+
+def test_sso_session_ends_after_twelve_hours(sso: TestClient, clock: FixedClock) -> None:
+    r = _sign_in(sso)
+    assert "max-age=43200" in r.headers["set-cookie"].lower()
+    clock.advance(hours=11, minutes=59)
+    assert sso.get("/api/admin/me").status_code == 200
+    clock.advance(minutes=1)
+    assert sso.get("/api/admin/me").status_code == 401
+
+
+def test_a_shorter_sso_session_holds_for_open_sessions(
+    sso_settings: Settings, clock: FixedClock, idp: FakeAuthelia
+) -> None:
+    """Also for the 30-day sessions from before SSO_SESSION_HOURS."""
+    long = sso_settings.model_copy(update={"sso_session_hours": 30 * 24})
+    with TestClient(_app(long, clock, idp), base_url="https://media.example.com") as c:
+        _sign_in(c)
+        cookie = c.cookies["km_session"]
+    clock.advance(hours=13)
+    with TestClient(_app(sso_settings, clock, idp), base_url="https://media.example.com") as c:
+        c.cookies.set("km_session", cookie)
+        assert c.get("/api/admin/me").status_code == 401
+
+
+def test_the_issuer_must_be_https() -> None:
+    with pytest.raises(ValidationError, match="OIDC_ISSUER must be an https"):
+        Settings(oidc_issuer="http://auth.example.com")
+    assert Settings(oidc_issuer=" ").oidc_enabled is False
 
 
 def test_sso_session_row_is_marked(sso: TestClient, sso_settings: Settings) -> None:

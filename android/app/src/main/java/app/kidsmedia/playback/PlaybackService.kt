@@ -2,6 +2,7 @@ package app.kidsmedia.playback
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.Process
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Player
@@ -57,7 +58,7 @@ class PlaybackService :
                 Intent(this, MainActivity::class.java),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )
-        session = MediaSession.Builder(this, initial).setSessionActivity(openApp).build()
+        session = MediaSession.Builder(this, initial).setSessionActivity(openApp).setCallback(OnlyTrusted).build()
         controller.attach(this)
         scope.launch {
             while (isActive) {
@@ -132,6 +133,25 @@ class PlaybackService :
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
             .also { playerIsVideo = video }
+    }
+}
+
+/**
+ * Who may control playback: this app (the player screen and Media3's notification) and
+ * controllers Android trusts, i.e. the system itself (lock screen, headset buttons) and apps the
+ * parent gave notification access.
+ */
+internal fun mayControl(uid: Int, ownUid: Int, trusted: Boolean): Boolean = uid == ownUid || trusted
+
+@UnstableApi
+private object OnlyTrusted : MediaSession.Callback {
+    override fun onConnect(
+        session: MediaSession,
+        controller: MediaSession.ControllerInfo
+    ): MediaSession.ConnectionResult = if (mayControl(controller.uid, Process.myUid(), controller.isTrusted)) {
+        super.onConnect(session, controller)
+    } else {
+        MediaSession.ConnectionResult.reject()
     }
 }
 

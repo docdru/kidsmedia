@@ -37,7 +37,7 @@ def test_large_body_without_content_length_is_refused(client: TestClient) -> Non
 
 
 def test_normal_bodies_pass(client: TestClient) -> None:
-    r = client.post("/api/pair", json={"code": "000000"})
+    r = client.post("/api/pair", json={"code": "00000000"})
     assert r.json()["reason"] == "invalid_pairing_code"
 
 

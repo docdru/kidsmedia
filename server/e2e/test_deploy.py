@@ -283,7 +283,7 @@ def test_forged_forwarded_for_does_not_lift_the_pairing_limit(anon: httpx.Client
     """5 attempts a minute per address, whatever X-Forwarded-For the client sends itself."""
     codes = [
         anon.post(
-            "/api/pair", json={"code": "000000"}, headers={"X-Forwarded-For": f"10.9.8.{i}"}
+            "/api/pair", json={"code": "00000000"}, headers={"X-Forwarded-For": f"10.9.8.{i}"}
         ).status_code
         for i in range(8)
     ]

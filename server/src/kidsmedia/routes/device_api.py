@@ -29,12 +29,13 @@ from kidsmedia.deps import (
 from kidsmedia.errors import ApiError
 from kidsmedia.gems import latest_admin_id, uses_gems
 from kidsmedia.library import THUMB_KEY_RE, ThumbRef, group_cover, item_thumb
-from kidsmedia.security import RateLimiter, hash_token, new_token
+from kidsmedia.security import PAIRING_CODE_DIGITS, RateLimiter, hash_token, new_token
 from kidsmedia.usage import (
     Evaluator,
     Status,
     active_grace,
     covered_by_grace,
+    has_play_session,
     local_now,
     running_session_day,
     status_from,
@@ -44,7 +45,7 @@ router = APIRouter(prefix="/api", tags=["device"])
 
 
 class PairIn(BaseModel):
-    code: str = Field(pattern=r"^\d{6}$")
+    code: str = Field(pattern=rf"^\d{{{PAIRING_CODE_DIGITS}}}$")
     device_name: str | None = Field(default=None, max_length=80)
     app_version: str | None = Field(default=None, max_length=40)
 
@@ -133,7 +134,7 @@ def pair(
     conn: Connection = Depends(get_conn, scope="function"),
     clock: Clock = Depends(get_clock),
 ) -> PairOut:
-    """Exchange a single-use 6-digit code for a device token (SPEC §5.1, §7)."""
+    """Exchange a single-use 8-digit code for a device token (SPEC §5.1, §7)."""
     ip = request.client.host if request.client else "unknown"
     failures: RateLimiter = request.app.state.pair_failure_limiter
     # Per address, and wrong codes from everywhere together: while those are at their
@@ -349,8 +350,8 @@ def stream(
 
     The item limit, the listening budget and the gems are skipped (ExoPlayer preloads
     the next queue item before its start call, §16.2), and an active grace keeps the
-    playing item streamable through lockouts and minute limits (§3.3a). Admin previews
-    aren't rule-checked.
+    playing item streamable through lockouts and minute limits (§3.3a). The tablet must
+    have started a file of the group (§5.3). Admin previews aren't checked.
     """
     row = conn.execute(
         select(media.c.path, media.c.mime, media.c.group_id).where(media.c.id == media_id)
@@ -367,6 +368,8 @@ def stream(
         grace = active_grace(conn, profile, media_id, clock)
         if not decision.allowed and not covered_by_grace(decision, grace):
             raise ApiError(403, decision.reason or "not_allowed", **decision.params)
+        if not has_play_session(conn, viewer.device.id, row.group_id, clock.now()):
+            raise ApiError(403, "no_play_session")
     return _serve(settings, "/_media/", row.path, row.mime, "private, no-transform")
 
 

@@ -18,12 +18,14 @@ class ServerUrlTest {
     @Test
     fun publicHttpIsRefused() {
         assertEquals(ServerUrl.Result.HttpsRequired, ServerUrl.normalize("http://kids.example.org"))
+        assertEquals(ServerUrl.Result.HttpsRequired, ServerUrl.normalize("http://nas.local"))
+        assertEquals(ServerUrl.Result.Ok("https://nas.local"), ServerUrl.normalize("https://nas.local"))
     }
 
     @Test
     fun privateHttpIsAllowed() {
         assertEquals(ServerUrl.Result.Ok("http://192.168.1.20:8080"), ServerUrl.normalize("http://192.168.1.20:8080"))
-        assertEquals(ServerUrl.Result.Ok("http://nas.local"), ServerUrl.normalize("http://nas.local"))
+        assertEquals(ServerUrl.Result.Ok("http://localhost:8080"), ServerUrl.normalize("http://localhost:8080"))
     }
 
     @Test

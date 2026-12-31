@@ -14,7 +14,7 @@
     <string name="ok">OK</string>
 
     <string name="setup_title">Ρύθμιση του tablet</string>
-    <string name="setup_help">Ζήτα από τους γονείς σου τη διεύθυνση του διακομιστή και τον 6ψήφιο κωδικό από τη σελίδα διαχείρισης.</string>
+    <string name="setup_help">Ζήτα από τους γονείς σου τη διεύθυνση του διακομιστή και τον 8ψήφιο κωδικό από τη σελίδα διαχείρισης.</string>
     <string name="setup_server">Διεύθυνση διακομιστή</string>
     <string name="setup_code">Κωδικός σύζευξης</string>
     <string name="setup_pair">Σύνδεση</string>

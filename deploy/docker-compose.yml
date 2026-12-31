@@ -3,7 +3,8 @@
 # point (see deploy/nginx/kidsmedia.conf and SPEC §4.1).
 services:
   kidsmedia:
-    image: ${KIDSMEDIA_IMAGE:-ghcr.io/docdru/kidsmedia}:${KIDSMEDIA_TAG:-latest}
+    # A release, never an implicit "latest": that is the newest build of main.
+    image: ${KIDSMEDIA_IMAGE:-ghcr.io/docdru/kidsmedia}:${KIDSMEDIA_TAG:?set it in .env to a release, e.g. 0.15.0}
     container_name: kidsmedia
     restart: unless-stopped
     env_file: .env

@@ -51,3 +51,7 @@ def test_admin_spa_is_served_when_built(
     assert "admin" in client.get("/").text
     # API routes keep priority over the SPA mount.
     assert client.get("/healthz").json()["status"] == "ok"
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        assert client.get(path).status_code == 404, path
+    csp = client.get("/").headers["content-security-policy"]
+    assert "default-src 'self'" in csp and "frame-ancestors 'none'" in csp

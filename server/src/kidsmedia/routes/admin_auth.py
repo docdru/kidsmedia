@@ -113,7 +113,12 @@ def _open_session(
     """Store a new session, set its cookie, return its CSRF token."""
     token, csrf = new_token(), new_token()
     now = clock.now()
-    expires = now + timedelta(days=settings.session_days)
+    lifetime = (
+        timedelta(hours=settings.sso_session_hours)
+        if method == "sso"
+        else timedelta(days=settings.session_days)
+    )
+    expires = now + lifetime
     conn.execute(delete(admin_sessions).where(admin_sessions.c.expires_at <= to_db(now)))
     conn.execute(
         insert(admin_sessions).values(
@@ -129,7 +134,7 @@ def _open_session(
     response.set_cookie(
         SESSION_COOKIE,
         token,
-        max_age=settings.session_days * 86400,
+        max_age=int(lifetime.total_seconds()),
         httponly=True,
         samesite="strict",
         secure=settings.secure_cookies,
@@ -247,6 +252,17 @@ def logout(
     conn: Connection = Depends(get_conn, scope="function"),
 ) -> None:
     conn.execute(delete(admin_sessions).where(admin_sessions.c.id == admin.session_id))
+    response.delete_cookie(SESSION_COOKIE, path="/")
+
+
+@router.post("/logout-everywhere", status_code=204)
+def logout_everywhere(
+    response: Response,
+    admin: Admin = Depends(require_admin_csrf),
+    conn: Connection = Depends(get_conn, scope="function"),
+) -> None:
+    """End every session of this account, in all browsers (SPEC §7). Tablets stay paired."""
+    conn.execute(delete(admin_sessions).where(admin_sessions.c.user_id == admin.user_id))
     response.delete_cookie(SESSION_COOKIE, path="/")
 
 

@@ -3,7 +3,7 @@ package app.kidsmedia.data
 /**
  * Normalizes what the parent typed as the server address.
  *
- * SPEC §7: HTTPS is required, except for private addresses (handy while testing at home).
+ * SPEC §7: HTTPS is required, except for private IP addresses and localhost (handy while testing at home).
  */
 object ServerUrl {
     sealed interface Result {
@@ -30,7 +30,7 @@ object ServerUrl {
     }
 
     fun isPrivate(host: String): Boolean {
-        if (host == "localhost" || host.endsWith(".local")) return true
+        if (host == "localhost") return true
         val parts = host.split('.').map { it.toIntOrNull() ?: return false }
         if (parts.size != 4 || parts.any { it !in 0..255 }) return false
         val (a, b) = parts
