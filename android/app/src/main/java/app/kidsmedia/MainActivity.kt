@@ -48,6 +48,7 @@ import app.kidsmedia.ui.Ground
 import app.kidsmedia.ui.GroupScreen
 import app.kidsmedia.ui.HomeScreen
 import app.kidsmedia.ui.KidsTheme
+import app.kidsmedia.ui.MINI_PLAYER_MARGIN
 import app.kidsmedia.ui.MiniPlayer
 import app.kidsmedia.ui.PhotoScreen
 import app.kidsmedia.ui.PinPad
@@ -64,6 +65,7 @@ import app.kidsmedia.ui.StoryScreen
 import app.kidsmedia.ui.TaskDoneScreen
 import app.kidsmedia.ui.TaskScreen
 import app.kidsmedia.ui.hasCamera
+import app.kidsmedia.ui.miniPlayerSpace
 import app.kidsmedia.ui.pinErrorText
 import com.google.common.util.concurrent.ListenableFuture
 
@@ -277,7 +279,8 @@ private fun App(vm: AppViewModel, speaker: Speaker) {
                         vm::back,
                         vm::selectChapter,
                         speaker::toggle,
-                        { kind -> vm.openTask(s.position, kind) }
+                        { kind -> vm.openTask(s.position, kind) },
+                        bottomInset = if (now != null) miniPlayerSpace() else 0.dp
                     )
                 }
             is Screen.Task ->
@@ -386,7 +389,7 @@ private fun App(vm: AppViewModel, speaker: Speaker) {
         val task = screen is Screen.Task || screen is Screen.TaskDone || screen is Screen.Photo
         val covers = screen == Screen.Player || task
         if (playing != null && !covers) {
-            Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = 40.dp, vertical = 20.dp)) {
+            Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = 40.dp, vertical = MINI_PLAYER_MARGIN)) {
                 MiniPlayer(base, playing, player?.isPlaying == true, vm::openPlayer, vm::togglePlay)
             }
         }

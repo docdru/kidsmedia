@@ -65,12 +65,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -709,6 +711,13 @@ fun BackButton(onBack: () -> Unit) {
         )
     }
 }
+
+/** The space between the mini player and the bottom of the screen. */
+val MINI_PLAYER_MARGIN = 20.dp
+
+/** What the mini player covers at the bottom of the screen: its content, its padding and its margin. */
+@Composable
+fun miniPlayerSpace(): Dp = maxOf(60.dp, 48.dp * LocalDensity.current.fontScale) + 24.dp + MINI_PLAYER_MARGIN
 
 @Composable
 fun MiniPlayer(base: String, now: NowPlaying, playing: Boolean, onOpen: () -> Unit, onToggle: () -> Unit) {
