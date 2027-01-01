@@ -52,7 +52,8 @@ data class GemSpend(
  * - the last library (so Home works without a connection),
  * - the rules snapshot, evaluated locally with the Kotlin port of the engine,
  * - plays made while offline, sent to `/api/play/batch` when the server is back,
- * - the gems those plays spent (SPEC §16.2), until a fresh snapshot carries the server's balance.
+ * - the gems those plays spent (SPEC §16.2), until a fresh snapshot carries the server's balance,
+ * - where each file stopped ([PositionMemory]).
  */
 class OfflineStore(
     private val context: Context,
@@ -64,6 +65,9 @@ class OfflineStore(
     private val mediaDir = File(dir, "media").apply { mkdirs() }
     private val lock = Mutex()
     private val spendLock = Any()
+
+    /** Where each file stopped, also when the server doesn't know yet (SPEC §5.3). */
+    val positions = PositionMemory(File(dir, "positions.json"))
 
     // ---- persistence ----------------------------------------------------------------
 
@@ -196,9 +200,11 @@ class OfflineStore(
             runCatching { OffsetDateTime.parse(library.serverTime).toInstant().toEpochMilli() }
                 .onSuccess { write(CLOCK, ClockAnchor.serializer(), clock.anchor(it)) }
             write(LIBRARY, Library.serializer(), library)
+            positions.dropSent() // before the batch: this library doesn't have its positions yet
             val pending = pendingEvents()
             if (pending.isNotEmpty()) {
                 api.batch(BatchRequest(pending)) // de-duplicated by event_id on the server
+                pending.forEach { positions.markSent(it.mediaId, it.positionMs) }
                 val sent = pending.map { it.eventId }.toSet()
                 write(
                     EVENTS,

@@ -12,6 +12,7 @@ import app.kidsmedia.data.LibraryItem
 import app.kidsmedia.data.OfflineEvent
 import app.kidsmedia.data.Params
 import app.kidsmedia.offline.OfflineStore
+import app.kidsmedia.offline.PositionMemory
 import app.kidsmedia.rules.Decision
 import app.kidsmedia.rules.RulesEngine
 import java.io.IOException
@@ -56,7 +57,8 @@ class PlaybackController(
     private val api: KidsApi,
     private val scope: CoroutineScope,
     private val clock: () -> Long,
-    private val store: OfflineStore? = null
+    private val store: OfflineStore? = null,
+    private val positions: PositionMemory? = store?.positions
 ) {
     private val _nowPlaying = MutableStateFlow<NowPlaying?>(null)
     val nowPlaying: StateFlow<NowPlaying?> = _nowPlaying.asStateFlow()
@@ -78,6 +80,8 @@ class PlaybackController(
     private var lastBeatAt = 0L
     private var beating = false
     private var forceQueued = false
+
+    // Where the session's file is. Read it with [sessionPosition].
     private var lastPositionMs = 0L
 
     // True while an auto-advance waits for `/play/start`: the next file runs muted and isn't a session yet.
@@ -130,10 +134,9 @@ class PlaybackController(
      * the listener is gone and would not report it.
      */
     fun detach() {
-        _player.value?.let {
-            it.removeListener(listener)
-            if (it.currentMediaItem?.mediaId == item?.id?.toString()) lastPositionMs = it.currentPosition
-        }
+        val positionMs = sessionPosition()
+        item?.let { notePosition(group, it, positionMs) } // the app may end with the service
+        _player.value?.removeListener(listener)
         _player.value = null
         guard.setPlaying(false)
         host = null
@@ -163,7 +166,7 @@ class PlaybackController(
     /** Start [index] of [group] and queue the following items. */
     suspend fun play(group: LibraryGroup, index: Int): Boolean {
         val target = group.items.getOrNull(index) ?: return false
-        flushAndWait(_player.value?.currentPosition ?: lastPositionMs)
+        flushAndWait(sessionPosition())
         val answer =
             try {
                 api.start(target.id)
@@ -180,6 +183,7 @@ class PlaybackController(
             _block.value = Block(answer.reason ?: "not_allowed", answer.params)
             return false
         }
+        sessionPosition() // read it before the player may be swapped for the other kind
         val p = preparePlayer(group) ?: return false
         endSession()
         this.group = group
@@ -189,7 +193,8 @@ class PlaybackController(
         guard.reset(answer.remainingSeconds, answer.grace.active)
         boosted = answer.boostUntil != null
         lastBeatAt = clock()
-        p.setMediaItems(group.items.drop(index).map { mediaItem(group, it) }, 0, answer.positionMs)
+        lastPositionMs = startPosition(group, target, answer.positionMs)
+        p.setMediaItems(group.items.drop(index).map { mediaItem(group, it) }, 0, lastPositionMs)
         p.prepare()
         p.play()
         publish()
@@ -240,7 +245,7 @@ class PlaybackController(
     }
 
     fun stop() {
-        flushSession(_player.value?.currentPosition ?: lastPositionMs)
+        flushSession(sessionPosition())
         endSession()
         _player.value?.stop()
         sessionId = null
@@ -251,7 +256,7 @@ class PlaybackController(
     fun tick() {
         val p = _player.value ?: return
         if (p.isPlaying && !advancing) {
-            lastPositionMs = p.currentPosition
+            sessionPosition()
             if (guard.expired()) {
                 p.pause() // local enforcement, also when offline (SPEC §4.3)
                 scope.launch { beat(force = true) }
@@ -282,9 +287,10 @@ class PlaybackController(
         p.volume = 0f
         guard.setPlaying(false) // the muted run counts for no session
         var started = false
+        val previous = item
         try {
-            val previous = item
-            flushAndWait(if (ended && previous != null) (previous.durationS * 1000).toLong() else lastPositionMs)
+            if (ended && previous != null) lastPositionMs = (previous.durationS * 1000).toLong()
+            flushAndWait(lastPositionMs)
             var target = next
             while (true) {
                 val positionMs = startNext(g, target) ?: break
@@ -301,7 +307,11 @@ class PlaybackController(
         } finally {
             if (!started) {
                 p.pause()
-                p.seekTo(0)
+                // Back to the session's file: the player must not stand on a file that may not
+                // play. One that was skipped keeps its place, a finished one starts over.
+                if (ended && item?.id == previous?.id) lastPositionMs = 0
+                val index = (0 until p.mediaItemCount).firstOrNull { isSessionFile(p.getMediaItemAt(it)) }
+                if (index != null) p.seekTo(index, lastPositionMs) else p.seekTo(0)
             }
             p.volume = volume
             advancing = false
@@ -320,7 +330,7 @@ class PlaybackController(
                 return null
             } catch (e: IOException) {
                 _offline.value = true
-                return if (advanceOffline(g, next)) 0L else null
+                return if (advanceOffline(g, next)) lastPositionMs else null
             }
         if (!answer.allowed) {
             _block.value = Block(answer.reason ?: "not_allowed", answer.params)
@@ -333,7 +343,8 @@ class PlaybackController(
         guard.reset(answer.remainingSeconds, answer.grace.active)
         boosted = answer.boostUntil != null
         lastBeatAt = clock()
-        return answer.positionMs
+        lastPositionMs = startPosition(g, next, answer.positionMs)
+        return lastPositionMs
     }
 
     private suspend fun beat(force: Boolean = false) {
@@ -354,6 +365,9 @@ class PlaybackController(
         beating = true
         lastBeatAt = clock()
         val playWanted = p.playWhenReady
+        val positionMs = sessionPosition()
+        // Unsent until the answer is here: a newer position noted in the meantime then stays.
+        val noted = notePosition(group, current, positionMs)
         // After a forced beat: play on, unless the child pressed pause while it was in flight.
         val playOn = {
             val pausedMeanwhile = playWanted && !p.playWhenReady
@@ -366,9 +380,10 @@ class PlaybackController(
                         current.id,
                         session,
                         guard.playedSecondsTotal(),
-                        p.currentPosition.coerceAtLeast(0)
+                        positionMs
                     )
                 )
+            if (noted != null) positions?.markSent(current.id, noted)
             _offline.value = false
             if (!answer.allowed) {
                 p.pause()
@@ -408,12 +423,15 @@ class PlaybackController(
         if (offlineSession) return null
         val current = item ?: return null
         val session = sessionId ?: return null
-        val request = HeartbeatRequest(current.id, session, guard.playedSecondsTotal(), positionMs.coerceAtLeast(0))
+        val request = HeartbeatRequest(current.id, session, guard.playedSecondsTotal(), positionMs)
+        val noted = notePosition(group, current, positionMs)
         return scope.launch {
             try {
                 api.heartbeat(request)
+                if (noted != null) positions?.markSent(current.id, noted)
             } catch (ignored: IOException) {
-                // Best effort: if it doesn't arrive, these few seconds stay uncounted.
+                // Best effort: if it doesn't arrive, these few seconds stay uncounted. The
+                // position is noted on the tablet.
             }
         }
     }
@@ -470,14 +488,16 @@ class PlaybackController(
             _block.value = Block(decision.reason?.wire ?: "not_allowed", paramsOf(decision.params))
             return false
         }
+        sessionPosition() // read it before the player may be swapped for the other kind
         val p = preparePlayer(group) ?: return false
         endSession()
         this.group = group
         this.item = target
+        lastPositionMs = startPosition(group, target, null)
         startOfflineSession(decision)
         // Only downloaded items are queued: the rest can't play without a connection.
         val queue = group.items.drop(index).filter { store.localFile(it.id) != null }
-        p.setMediaItems(queue.map { mediaItem(group, it) }, 0, target.positionMs)
+        p.setMediaItems(queue.map { mediaItem(group, it) }, 0, lastPositionMs)
         p.prepare()
         p.play()
         publish()
@@ -493,6 +513,7 @@ class PlaybackController(
         }
         endSession()
         item = next
+        lastPositionMs = startPosition(group, next, null)
         startOfflineSession(decision)
         return true
     }
@@ -516,8 +537,10 @@ class PlaybackController(
     private fun localBeat(p: Player, current: LibraryItem, force: Boolean) {
         lastBeatAt = clock()
         val g = group ?: return
+        val positionMs = sessionPosition()
+        notePosition(g, current, positionMs)
         val decision = store?.decide(g.id, current.id, guard.playedSecondsTotal(), sessionStartedAt) ?: return
-        val itemLeft = (current.durationS - p.currentPosition / 1000.0).coerceAtLeast(0.0)
+        val itemLeft = (current.durationS - positionMs / 1000.0).coerceAtLeast(0.0)
         when {
             decision.allowed -> {
                 boosted = decision.boostUntil != null
@@ -579,6 +602,8 @@ class PlaybackController(
         val g = group
         val started = sessionStartedAt
         if (offlineSession && store != null && current != null && g != null && started != null) {
+            val positionMs = sessionPosition()
+            notePosition(g, current, positionMs)
             val event =
                 OfflineEvent(
                     eventId = UUID.randomUUID().toString(),
@@ -586,12 +611,44 @@ class PlaybackController(
                     groupId = g.id,
                     startedAt = started.toString(),
                     seconds = guard.playedSecondsTotal(),
-                    positionMs = _player.value?.currentPosition?.coerceAtLeast(0) ?: 0
+                    positionMs = resumePoint(current, positionMs)
                 )
             scope.launch { store.record(event) }
         }
         offlineSession = false
         sessionStartedAt = null
+    }
+
+    private fun isSessionFile(media: MediaItem?): Boolean = media != null && media.mediaId == item?.id?.toString()
+
+    /**
+     * Where the session's file is, in ms. The player's position only counts while the player is on
+     * that file: during an auto-advance, after a denied one or right after the player was swapped
+     * it belongs to another file, and storing it would send this one back to the start.
+     */
+    private fun sessionPosition(): Long {
+        val p = _player.value
+        if (p != null && !advancing && isSessionFile(p.currentMediaItem)) {
+            lastPositionMs = p.currentPosition.coerceAtLeast(0) // the server refuses a negative one
+        }
+        return lastPositionMs
+    }
+
+    /** SPEC §5.3: a file stopped in its last 3 % starts from the beginning next time. */
+    private fun resumePoint(item: LibraryItem, positionMs: Long): Long =
+        if (positionMs >= item.durationS * 1000 * RESUME_RESET_FRACTION) 0 else positionMs
+
+    /** Remember on the tablet where [item] is (SPEC §5.3). Returns what was noted, null if nothing. */
+    private fun notePosition(group: LibraryGroup?, item: LibraryItem, positionMs: Long): Long? {
+        if (positions == null || sessionId == null || group?.resumes != true) return null
+        return resumePoint(item, positionMs).also { positions.note(item.id, it) }
+    }
+
+    /** Where [item] starts. [serverMs]: the server's answer, null when offline. */
+    private fun startPosition(group: LibraryGroup, item: LibraryItem, serverMs: Long?): Long = when {
+        !group.resumes -> 0
+        serverMs != null -> positions?.unsent(item.id) ?: serverMs
+        else -> positions?.latest(item.id) ?: item.positionMs
     }
 
     private fun paramsOf(params: Map<String, Any?>): Params = params.mapValues { (_, v) ->
@@ -636,6 +693,7 @@ class PlaybackController(
     companion object {
         const val HEARTBEAT_MS = 15_000L
         const val FLUSH_TIMEOUT_MS = 3_000L
+        private const val RESUME_RESET_FRACTION = 0.97
 
         /** App-side reason (never from the server): stopped offline for an unknown reason. */
         const val PAUSE_REASON = "pause"

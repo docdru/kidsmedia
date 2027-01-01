@@ -90,6 +90,7 @@ class LibraryGroup(BaseModel):
     status: Status
     items: list[LibraryItem]
     offline: bool = False
+    resume: bool = True  # §5.3: files continue where they stopped
 
 
 class Gems(BaseModel):
@@ -241,6 +242,7 @@ def library(
                 status=status_from(ev.decide(g.id, None)),
                 items=items,
                 offline=bool(g.offline),
+                resume=bool(g.resume),
             )
         )
     return Library(
