@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -70,6 +71,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.kidsmedia.R
@@ -438,7 +441,7 @@ private fun InfoChip(text: String, ground: Color = ChipGround, color: Color = Co
 // ---- story world (SPEC §13.7) -------------------------------------------------------
 
 @Composable
-private fun ChapterButton(chapter: StoryChapter, selected: Boolean, onClick: () -> Unit) {
+private fun ChapterButton(chapter: StoryChapter, selected: Boolean, short: Boolean, onClick: () -> Unit) {
     val done = ActivityLogic.finished(chapter)
     val locked = !chapter.unlocked
     // Above the number: how many of the needed ideas are done, e.g. "1/2" (SPEC §13.2).
@@ -460,7 +463,7 @@ private fun ChapterButton(chapter: StoryChapter, selected: Boolean, onClick: () 
             else -> Color.White
         },
         modifier = Modifier
-            .size(width = 76.dp, height = 84.dp)
+            .size(width = if (short) 68.dp else 76.dp, height = if (short) 76.dp else 84.dp)
             .alpha(if (locked) 0.7f else 1f)
             .border(4.dp, if (selected) Ink else Color.Transparent, RoundedCornerShape(20.dp))
             .semantics { contentDescription = description }
@@ -476,7 +479,10 @@ private fun ChapterButton(chapter: StoryChapter, selected: Boolean, onClick: () 
     }
 }
 
-/** [compact]: four cards in a row (SPEC §14.2), so the header's icon and label get smaller. */
+/**
+ * [compact]: four cards in a row (SPEC §14.2), so the header's icon and label get smaller.
+ * [short]: a low screen (§13.7), so the header, the title and the gaps do too.
+ */
 @Composable
 private fun KindCard(
     world: StoryWorld,
@@ -484,6 +490,7 @@ private fun KindCard(
     chip: String?,
     modifier: Modifier,
     compact: Boolean = false,
+    short: Boolean = false,
     onClick: () -> Unit
 ) {
     val color = kindColor(task.kind)
@@ -501,7 +508,7 @@ private fun KindCard(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .height(88.dp)
+                    .height(if (short) 60.dp else 88.dp)
                     .background(color)
                     .padding(horizontal = if (compact) 14.dp else 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -509,11 +516,11 @@ private fun KindCard(
             ) {
                 Box(
                     Modifier
-                        .size(if (compact) 44.dp else 56.dp)
+                        .size(if (compact || short) 44.dp else 56.dp)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.2f)),
                     contentAlignment = Alignment.Center
-                ) { KindIcon(task.kind, Color.White, Modifier.size(if (compact) 24.dp else 30.dp)) }
+                ) { KindIcon(task.kind, Color.White, Modifier.size(if (compact || short) 24.dp else 30.dp)) }
                 Text(
                     kindName,
                     fontSize = if (compact) 22.sp else 28.sp,
@@ -525,15 +532,18 @@ private fun KindCard(
                 )
                 if (!compact) chip?.let { Chip(it, color, Color.White) }
             }
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                if (short) Modifier.padding(horizontal = 14.dp, vertical = 12.dp) else Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(if (short) 6.dp else 8.dp)
+            ) {
                 Text(
                     texts.title,
-                    fontSize = 24.sp,
+                    fontSize = if (short) 20.sp else 24.sp,
                     fontWeight = FontWeight.Black,
                     color = Ink,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    lineHeight = 28.sp
+                    lineHeight = if (short) 24.sp else 28.sp
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -574,6 +584,7 @@ fun introKey(world: StoryWorld, position: Int) = "intro-${world.id}-$position"
 
 fun taskKey(world: StoryWorld, position: Int, kind: String) = "task-${world.id}-$position-$kind"
 
+/** [bottomInset]: the height the mini player covers at the bottom; nothing is laid out under it. */
 @Composable
 fun StoryScreen(
     base: String,
@@ -583,7 +594,8 @@ fun StoryScreen(
     onBack: () -> Unit,
     onSelect: (Int) -> Unit,
     onListen: (key: String, clips: List<Clip>, language: String) -> Unit,
-    onTask: (String) -> Unit
+    onTask: (String) -> Unit,
+    bottomInset: Dp = 0.dp
 ) {
     val world = view.world ?: return
     val chapter = world.chapters.firstOrNull { it.position == position } ?: world.chapters.firstOrNull() ?: return
@@ -612,20 +624,22 @@ fun StoryScreen(
     val tasks = ActivityLogic.KINDS.mapNotNull { k -> chapter.tasks.firstOrNull { it.kind == k } }
 
     @Composable
-    fun Card(task: StoryTask, modifier: Modifier, compact: Boolean) {
+    fun Card(task: StoryTask, modifier: Modifier, compact: Boolean, short: Boolean = false) {
         val chip = when {
             task.kind in chapter.doneKinds -> stringResource(R.string.activity_chip_done)
             finished -> stringResource(R.string.activity_chip_extra)
             else -> null
         }
-        KindCard(world, task, chip, modifier.alpha(if (chapter.unlocked) 1f else 0.5f), compact) { onTask(task.kind) }
+        KindCard(world, task, chip, modifier.alpha(if (chapter.unlocked) 1f else 0.5f), compact, short) {
+            onTask(task.kind)
+        }
     }
 
     @Composable
-    fun Chapters(modifier: Modifier = Modifier) {
-        Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    fun Chapters(modifier: Modifier = Modifier, short: Boolean = false) {
+        Row(modifier, horizontalArrangement = Arrangement.spacedBy(if (short) 8.dp else 10.dp)) {
             world.chapters.forEach { c ->
-                ChapterButton(c, c.position == chapter.position) { onSelect(c.position) }
+                ChapterButton(c, c.position == chapter.position, short) { onSelect(c.position) }
             }
         }
     }
@@ -641,14 +655,20 @@ fun StoryScreen(
     )
 
     @Composable
-    fun Heading() {
+    fun Heading(short: Boolean = false) {
         Text(
             stringResource(R.string.activity_chapter_label, chapter.position),
             fontSize = 16.sp,
             fontWeight = FontWeight.Black,
             color = Ember
         )
-        Text(ct.title, fontSize = 30.sp, fontWeight = FontWeight.Black, color = Ink, lineHeight = 36.sp)
+        Text(
+            ct.title,
+            fontSize = if (short) 26.sp else 30.sp,
+            fontWeight = FontWeight.Black,
+            color = Ink,
+            lineHeight = if (short) 30.sp else 36.sp
+        )
     }
 
     @Composable
@@ -660,40 +680,55 @@ fun StoryScreen(
         lineHeight = 30.sp
     )
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Ground)) {
+    // The space of the mini player is kept free outside the scrolling, so no card ever moves under it.
+    BoxWithConstraints(Modifier.fillMaxSize().background(Ground).padding(bottom = bottomInset)) {
         // Portrait (a tablet held upright): the chapters get their own row, the story text the
         // card's full width, and the four activities a 2 x 2 grid; the screen scrolls if needed.
-        val narrow = maxWidth < NARROW
+        // Landscape: everything fits without scrolling, in smaller sizes on a low screen. Only if
+        // that isn't enough either (a very low window, large system text) the screen scrolls.
+        val fit = storyFit(maxWidth.value, maxHeight.value, LocalDensity.current.fontScale)
+        val narrow = fit == StoryFit.STACKED
+        val short = fit == StoryFit.SHORT || fit == StoryFit.SHORT_SCROLLING
+        val scrolls = narrow || fit == StoryFit.SHORT_SCROLLING
+        val edge = if (short) 16.dp else 28.dp
         Column(
             Modifier
                 .fillMaxSize()
-                .then(if (narrow) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                .padding(horizontal = if (narrow) 24.dp else 40.dp, vertical = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+                .then(if (scrolls) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                .padding(horizontal = if (narrow) 24.dp else 40.dp)
+                .padding(top = edge, bottom = if (short) 12.dp else edge),
+            verticalArrangement = Arrangement.spacedBy(if (short) 12.dp else 20.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 BackButton(onBack)
                 Column(Modifier.weight(1f)) {
                     Text(
                         wt.name,
-                        fontSize = 36.sp,
+                        fontSize = if (short) 24.sp else 36.sp,
                         fontWeight = FontWeight.Black,
                         color = Ink,
-                        maxLines = if (narrow) 2 else 1,
-                        lineHeight = 42.sp,
+                        maxLines = if (narrow || short) 2 else 1,
+                        lineHeight = if (short) 28.sp else 42.sp,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(wt.guide, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Muted, maxLines = 1)
+                    Text(
+                        wt.guide,
+                        fontSize = if (short) 16.sp else 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Muted,
+                        maxLines = 1,
+                        lineHeight = if (short) 20.sp else TextUnit.Unspecified
+                    )
                 }
-                if (!narrow) Chapters()
+                if (!narrow) Chapters(short = short)
             }
             if (narrow) Chapters(Modifier.horizontalScroll(rememberScrollState()))
-            // In landscape the screen doesn't scroll: the story card takes what the chapters, the
+            // While the screen doesn't scroll (landscape), the story card takes what the chapters, the
             // question and the activity cards leave, its picture shrinks and its text scrolls.
             Surface(
                 shape = RoundedCornerShape(32.dp),
                 shadowElevation = 3.dp,
-                modifier = Modifier.fillMaxWidth().then(if (narrow) Modifier else Modifier.weight(1f, fill = false))
+                modifier = Modifier.fillMaxWidth().then(if (scrolls) Modifier else Modifier.weight(1f, fill = false))
             ) {
                 if (narrow) {
                     Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -709,20 +744,33 @@ fun StoryScreen(
                     }
                 } else {
                     Row(
-                        Modifier.padding(22.dp),
+                        Modifier.padding(horizontal = 22.dp, vertical = if (short) 12.dp else 22.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(24.dp)
                     ) {
                         Picture(Modifier.sizeIn(maxWidth = 170.dp, maxHeight = 170.dp).aspectRatio(1f))
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Heading()
-                            Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { Intro() }
+                        Column(
+                            Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(if (short) 4.dp else 8.dp)
+                        ) {
+                            Heading(short)
+                            if (scrolls) {
+                                Intro()
+                            } else {
+                                Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { Intro() }
+                            }
                         }
                         ListenButton(speaking == key) { onListen(key, SpeechLogic.chapterClips(ct), lang) }
                     }
                 }
             }
-            Text(choose, fontSize = 28.sp, fontWeight = FontWeight.Black, color = Ink, lineHeight = 34.sp)
+            Text(
+                choose,
+                fontSize = if (short) 24.sp else 28.sp,
+                fontWeight = FontWeight.Black,
+                color = Ink,
+                lineHeight = if (short) 30.sp else 34.sp
+            )
             if (narrow) {
                 tasks.chunked(2).forEach { pair ->
                     Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -731,19 +779,19 @@ fun StoryScreen(
                     }
                 }
             } else {
-                Row(Modifier.height(TASK_CARD_HEIGHT), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                    tasks.forEach { Card(it, Modifier.weight(1f).height(TASK_CARD_HEIGHT), compact = tasks.size >= 4) }
+                // All cards are as tall as the tallest one's text needs, so "Done" is never cut off.
+                Row(
+                    Modifier.height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(if (short) 16.dp else 20.dp)
+                ) {
+                    tasks.forEach {
+                        Card(it, Modifier.weight(1f).fillMaxHeight(), compact = tasks.size >= 4, short = short)
+                    }
                 }
             }
         }
     }
 }
-
-/** Below this width (a tablet held upright) the story screen stacks its parts. */
-private val NARROW = 840.dp
-
-/** Coloured header (88 dp), two lines of title and the minutes line. */
-private val TASK_CARD_HEIGHT = 220.dp
 
 // ---- task (SPEC §13.7) --------------------------------------------------------------
 
@@ -1408,7 +1456,7 @@ fun CalcScreen(
                 Box(Modifier.fillMaxWidth().height(12.dp).background(color))
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     // Portrait: the story above the pad, scrolling if needed; landscape: side by side.
-                    if (maxWidth < NARROW) {
+                    if (maxWidth < NARROW_DP.dp) {
                         Column(
                             Modifier
                                 .fillMaxSize()
