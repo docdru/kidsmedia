@@ -10,6 +10,7 @@
     <string name="reason_gems">Du brauchst %1$d 💎 — du hast %2$d</string>
     <string name="reason_offline">Keine Verbindung zum Server</string>
     <string name="reason_pause">Zeit für eine Pause</string>
+    <string name="reason_boost_over">⚡ Die Extrazeit ist vorbei</string>
     <string name="reason_generic">Das geht gerade nicht</string>
     <string name="ok">OK</string>
 

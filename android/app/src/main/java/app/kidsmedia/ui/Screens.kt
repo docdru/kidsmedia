@@ -784,13 +784,19 @@ fun ReasonScreen(block: Block, onOk: () -> Unit) {
             }
         }
         Spacer(Modifier.height(32.dp))
+        // After a grown-up's "allow now" (SPEC §3.6) that comes first, then the rule that applies again.
+        val reason = reasonText(context, block.reason, block.params)
         Text(
-            reasonText(context, block.reason, block.params),
+            if (block.afterBoost) stringResource(R.string.reason_boost_over) else reason,
             fontSize = 44.sp,
             fontWeight = FontWeight.Black,
             color = Color.White,
             lineHeight = 52.sp
         )
+        if (block.afterBoost) {
+            Spacer(Modifier.height(16.dp))
+            Text(reason, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color.White, lineHeight = 38.sp)
+        }
         Spacer(Modifier.height(36.dp))
         Button(onClick = onOk, modifier = Modifier.width(240.dp).height(88.dp), shape = RoundedCornerShape(44.dp)) {
             Text(stringResource(R.string.ok), fontSize = 30.sp, fontWeight = FontWeight.Black)

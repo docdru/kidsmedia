@@ -10,6 +10,7 @@
     <string name="reason_gems">Χρειάζεσαι %1$d 💎 — έχεις %2$d</string>
     <string name="reason_offline">Δεν υπάρχει σύνδεση με τον διακομιστή</string>
     <string name="reason_pause">Ας κάνουμε ένα διάλειμμα</string>
+    <string name="reason_boost_over">⚡ Ο έξτρα χρόνος τελείωσε</string>
     <string name="reason_generic">Αυτό δεν γίνεται τώρα</string>
     <string name="ok">OK</string>
 
