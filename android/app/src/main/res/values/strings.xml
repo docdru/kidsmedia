@@ -11,6 +11,7 @@
     <string name="reason_gems">You need %1$d 💎 — you have %2$d</string>
     <string name="reason_offline">No connection to the server</string>
     <string name="reason_pause">Let\'s take a break</string>
+    <string name="reason_boost_over">⚡ Extra time is over</string>
     <string name="reason_generic">That doesn\'t work right now</string>
     <string name="ok">OK</string>
 

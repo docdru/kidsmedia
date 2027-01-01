@@ -84,6 +84,10 @@ class PlaybackControllerTest {
                         playWhenReady = false
                         calls += "pause"
                     }
+                    "clearMediaItems" -> {
+                        items = emptyList()
+                        calls += "clearMediaItems"
+                    }
                     "prepare" -> {
                         state = Player.STATE_READY
                         calls += "prepare"
@@ -445,6 +449,151 @@ class PlaybackControllerTest {
         server.enqueue(allowed("s2"))
         runBlocking { assertTrue(controller.play(group, 0)) }
         assertEquals(0L, player.positionMs)
+    }
+
+    // ---- the reason when the time is up (SPEC §3.6, §4.3, §8) ----
+
+    /** A story with 60 s left, in a grown-up's "allow now" if [boost]. */
+    private fun playWithAMinuteLeft(boost: Boolean = false) {
+        startApp()
+        val until = if (boost) "\"2026-11-07T14:50:00+01:00\"" else "null"
+        server.enqueue(
+            MockResponse().setBody(
+                """{"allowed":true,"play_session_id":"s1","remaining_seconds":60,"boost_until":$until}"""
+            )
+        )
+        runBlocking { assertTrue(controller.play(stories, 0)) }
+        server.takeRequest()
+        player.positionMs = 60_000
+    }
+
+    private val lockout = """{"allowed":false,"reason":"lockout","params":{"until":"07:00"}}"""
+
+    @Test
+    fun theEndOfAllowNowSaysSoAndOkClosesTheFile() {
+        playWithAMinuteLeft(boost = true)
+        nowMs += 60_000
+        server.enqueue(MockResponse().setBody(lockout))
+        controller.tick()
+        waitFor("the reason screen") { controller.block.value != null }
+        assertEquals("lockout", controller.block.value?.reason)
+        assertEquals(true, controller.block.value?.afterBoost)
+        assertFalse(player.playWhenReady)
+
+        server.enqueue(MockResponse().setBody(lockout))
+        controller.dismissBlock()
+        assertNull(controller.nowPlaying.value)
+        assertTrue("clearMediaItems" in player.calls)
+        controller.tick()
+        assertNull(controller.nowPlaying.value)
+        assertNull(controller.block.value)
+
+        // The next allowed start goes on there: the server has the position.
+        waitFor("the last heartbeat") { server.requestCount == 3 }
+        assertTrue(lastBeat().contains("\"position_ms\":60000"))
+    }
+
+    @Test
+    fun theNormalLimitDoesNotMentionExtraTime() {
+        playWithAMinuteLeft()
+        nowMs += 60_000
+        server.enqueue(MockResponse().setBody("""{"allowed":false,"reason":"minute_limit"}"""))
+        controller.tick()
+        waitFor("the reason screen") { controller.block.value != null }
+        assertEquals(Block("minute_limit"), controller.block.value)
+    }
+
+    @Test
+    fun noAnswerAtTimeUpStillShowsAReason() {
+        playWithAMinuteLeft(boost = true)
+        nowMs += 60_000
+        server.enqueue(MockResponse().setBody(lockout).setHeadersDelay(1, TimeUnit.SECONDS))
+        controller.tick()
+        assertFalse(player.playWhenReady)
+        controller.tick()
+        assertNull(controller.block.value)
+
+        nowMs += PlaybackController.ANSWER_WAIT_MS
+        controller.tick()
+        assertEquals(Block(PlaybackController.PAUSE_REASON, afterBoost = true), controller.block.value)
+
+        // The server's reason replaces it once it is there.
+        waitFor("the server's reason") { controller.block.value?.reason == "lockout" }
+    }
+
+    @Test
+    fun aLateYesRemovesTheLocalReasonAndPlaysOn() {
+        playWithAMinuteLeft()
+        nowMs += 60_000
+        server.enqueue(
+            MockResponse()
+                .setBody("""{"allowed":true,"remaining_seconds":300}""")
+                .setHeadersDelay(500, TimeUnit.MILLISECONDS)
+        )
+        controller.tick()
+        nowMs += PlaybackController.ANSWER_WAIT_MS
+        controller.tick()
+        assertNotNull(controller.block.value)
+
+        waitFor("the story to go on") { player.playWhenReady }
+        assertNull(controller.block.value)
+    }
+
+    @Test
+    fun aLateYesAfterOkDoesNotStartTheFileAgain() {
+        playWithAMinuteLeft()
+        nowMs += 60_000
+        server.enqueue(
+            MockResponse()
+                .setBody("""{"allowed":true,"remaining_seconds":300}""")
+                .setHeadersDelay(300, TimeUnit.MILLISECONDS)
+        )
+        server.enqueue(MockResponse().setBody("""{"allowed":true}"""))
+        controller.tick()
+        nowMs += PlaybackController.ANSWER_WAIT_MS
+        controller.tick()
+        controller.dismissBlock()
+
+        Thread.sleep(600)
+        assertFalse(player.playWhenReady)
+        assertNull(controller.nowPlaying.value)
+    }
+
+    @Test
+    fun aServiceStoppedDuringTheQuestionStillShowsAReason() {
+        playWithAMinuteLeft()
+        nowMs += 60_000
+        server.enqueue(MockResponse().setResponseCode(404).setBody("""{"reason":"unknown_session"}"""))
+        server.enqueue(MockResponse().setResponseCode(503)) // and the new start fails too
+        controller.tick()
+        waitFor("both requests") { server.requestCount == 3 }
+        restartService()
+        nowMs += 60_000
+        controller.tick()
+        assertEquals(PlaybackController.PAUSE_REASON, controller.block.value?.reason)
+    }
+
+    @Test
+    fun aRefusedStreamGetsItsReason() {
+        playWithAMinuteLeft(boost = true)
+        player.state = Player.STATE_IDLE // the grown-up stopped the extra time: the stream answers 403
+        nowMs += PlaybackController.HEARTBEAT_MS
+        server.enqueue(MockResponse().setBody(lockout))
+        controller.tick()
+        waitFor("the reason screen") { controller.block.value != null }
+        assertEquals(true, controller.block.value?.afterBoost)
+    }
+
+    @Test
+    fun aFileTheChildPausedIsLeftAloneWhenTheTimeEnds() {
+        playWithAMinuteLeft()
+        controller.togglePlay()
+        nowMs += 120_000
+        controller.tick()
+        controller.tick()
+        assertEquals(1, server.requestCount)
+        assertNull(controller.block.value)
+        assertNotNull(controller.nowPlaying.value)
     }
 
     /** A tablet with both stories downloaded and 1 minute of playing a day. */

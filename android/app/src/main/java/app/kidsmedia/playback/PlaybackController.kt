@@ -28,7 +28,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonPrimitive
 
 /** Why playback can't start or had to stop: a server reason code plus params (SPEC §3.2). */
-data class Block(val reason: String, val params: Params = emptyMap())
+data class Block(
+    val reason: String,
+    val params: Params = emptyMap(),
+    // The file played in a grown-up's "allow now" and that is over (SPEC §3.6): say so first.
+    val afterBoost: Boolean = false
+)
 
 data class NowPlaying(
     val group: LibraryGroup,
@@ -80,6 +85,12 @@ class PlaybackController(
     private var lastBeatAt = 0L
     private var beating = false
     private var forceQueued = false
+
+    // When the countdown stopped the file and the server was asked why; null = it didn't.
+    private var stopAskedAt: Long? = null
+
+    // The local explanation shown because the server took too long. Its answer replaces it.
+    private var guessedBlock: Block? = null
 
     // Where the session's file is. Read it with [sessionPosition].
     private var lastPositionMs = 0L
@@ -155,8 +166,14 @@ class PlaybackController(
         p.setMediaItems(queue.map { mediaItem(g, it) }, 0, lastPositionMs)
     }
 
+    /**
+     * The child has read the reason. A file whose time is over is closed with it: Home then shows
+     * what is allowed, not a mini player that looks as if it could play (SPEC §8.4). Its
+     * position is stored, so the next allowed start continues there.
+     */
     fun dismissBlock() {
         _block.value = null
+        if (sessionId != null && guard.expired()) stop()
     }
 
     fun showBlock(block: Block) {
@@ -247,25 +264,63 @@ class PlaybackController(
     fun stop() {
         flushSession(sessionPosition())
         endSession()
-        _player.value?.stop()
+        _player.value?.let {
+            it.stop()
+            it.clearMediaItems() // nothing left for the lock screen's play button to start
+        }
         sessionId = null
+        stopAskedAt = null
+        guessedBlock = null
+        forceQueued = false
         _nowPlaying.value = null
     }
 
     /** Called every second by the service while it runs. */
     fun tick() {
         val p = _player.value ?: return
-        if (p.isPlaying && !advancing) {
-            sessionPosition()
+        if (!advancing && sessionId != null) {
+            if (p.isPlaying) sessionPosition()
             if (guard.expired()) {
-                p.pause() // local enforcement, also when offline (SPEC §4.3)
-                scope.launch { beat(force = true) }
-            } else if (clock() - lastBeatAt >= HEARTBEAT_MS) {
-                scope.launch { beat() }
+                enforceTimeUp(p)
+            } else {
+                stopAskedAt = null
+                if (wantsToPlay(p) && clock() - lastBeatAt >= HEARTBEAT_MS) scope.launch { beat() }
             }
         }
         publish()
     }
+
+    /**
+     * The file plays or is meant to: also while it buffers, or after the stream was refused (403).
+     * Such a player isn't playing, but only a heartbeat or the countdown can bring the reason.
+     */
+    private fun wantsToPlay(p: Player): Boolean = p.playWhenReady && p.playbackState != Player.STATE_ENDED
+
+    /**
+     * The countdown is at zero: stop, also when offline (SPEC §4.3), and ask the server why. The
+     * child must never be left on a stopped player without a word: if no answer (or no usable
+     * one) is there after [ANSWER_WAIT_MS], the local rules give the reason. That also covers a
+     * tablet that fell asleep during the request and a service that was stopped meanwhile.
+     * A file the child paused before is left alone: the next press on play asks.
+     */
+    private fun enforceTimeUp(p: Player) {
+        if (wantsToPlay(p)) {
+            p.pause()
+            stopAskedAt = clock()
+            scope.launch { beat(force = true) }
+            return
+        }
+        val askedAt = stopAskedAt ?: return
+        val current = item ?: return
+        if (_block.value == null && clock() - askedAt >= ANSWER_WAIT_MS) {
+            guessedBlock = offlineStop(current)
+            _block.value = guessedBlock
+        }
+    }
+
+    /** The reason the running file had to stop, or the next one may not follow. */
+    private fun stopBlock(reason: String?, params: Params = emptyMap()) =
+        Block(reason ?: "not_allowed", params, afterBoost = boosted)
 
     /**
      * The queue moved on to [mediaId]; [ended]: the previous item played to its end (an
@@ -333,7 +388,7 @@ class PlaybackController(
                 return if (advanceOffline(g, next)) lastPositionMs else null
             }
         if (!answer.allowed) {
-            _block.value = Block(answer.reason ?: "not_allowed", answer.params)
+            _block.value = stopBlock(answer.reason, answer.params)
             return null
         }
         endSession()
@@ -357,7 +412,7 @@ class PlaybackController(
         val p = _player.value ?: return
         val current = item ?: return
         val session = sessionId ?: return
-        if (!force && !p.isPlaying) return
+        if (!force && !wantsToPlay(p)) return
         if (offlineSession) {
             localBeat(p, current, force)
             return
@@ -385,24 +440,30 @@ class PlaybackController(
                 )
             if (noted != null) positions?.markSent(current.id, noted)
             _offline.value = false
+            if (sessionId != session) return // closed or replaced while the answer was on its way
             if (!answer.allowed) {
                 p.pause()
                 guard.update(0, false)
-                _block.value = Block(answer.reason ?: "not_allowed", answer.params)
+                _block.value = stopBlock(answer.reason, answer.params)
             } else {
                 guard.update(answer.remainingSeconds, answer.grace.active)
                 boosted = answer.boostUntil != null
+                dropGuess()
                 playOn()
             }
         } catch (e: ApiException) {
+            if (sessionId != session) return
             if (e.status == 404 && e.reason == "unknown_session") {
-                if (restartSession(current)) playOn()
+                if (restartSession(current)) {
+                    dropGuess()
+                    playOn()
+                }
             } else if (guard.expired()) {
-                _block.value = Block(e.reason, e.params)
+                _block.value = offlineStop(current) // an error says nothing about the rules
             }
         } catch (e: IOException) {
             _offline.value = true
-            if (guard.expired()) _block.value = offlineStop(current) // offline and out of time
+            if (sessionId == session && guard.expired()) _block.value = offlineStop(current) // offline and out of time
         } finally {
             beating = false
             publish()
@@ -411,6 +472,12 @@ class PlaybackController(
                 scope.launch { beat(force = true) }
             }
         }
+    }
+
+    /** The server allows the file after all (grace, or more time): the local explanation goes. */
+    private fun dropGuess() {
+        if (guessedBlock != null && _block.value === guessedBlock) _block.value = null
+        guessedBlock = null
     }
 
     /**
@@ -453,7 +520,7 @@ class PlaybackController(
             }
         if (!answer.allowed) {
             p.pause()
-            _block.value = Block(answer.reason ?: "not_allowed", answer.params)
+            _block.value = stopBlock(answer.reason, answer.params)
             return false
         }
         sessionId = answer.playSessionId
@@ -508,7 +575,7 @@ class PlaybackController(
         val decision = store?.takeIf { it.localFile(next.id) != null }?.decide(group.id, next.id)
         if (decision == null || !decision.allowed) {
             _block.value =
-                Block(decision?.reason?.wire ?: "offline", decision?.let { paramsOf(it.params) } ?: emptyMap())
+                stopBlock(decision?.reason?.wire ?: "offline", decision?.let { paramsOf(it.params) } ?: emptyMap())
             return false
         }
         endSession()
@@ -582,9 +649,9 @@ class PlaybackController(
         val decision = g?.let { store?.decide(it.id, current.id, 0.0, sessionStartedAt) }
         val reason = decision?.takeIf { !it.allowed }?.reason
         return if (decision != null && reason != null) {
-            Block(reason.wire, paramsOf(decision.params))
+            stopBlock(reason.wire, paramsOf(decision.params))
         } else {
-            Block(PAUSE_REASON)
+            stopBlock(PAUSE_REASON)
         }
     }
 
@@ -592,7 +659,7 @@ class PlaybackController(
         p.pause()
         guard.update(0, false)
         graceRuleIds = emptySet()
-        _block.value = Block(decision.reason?.wire ?: "not_allowed", paramsOf(decision.params))
+        _block.value = stopBlock(decision.reason?.wire, paramsOf(decision.params))
     }
 
     /** Queue the finished offline play for /api/play/batch (online plays count via heartbeats). */
@@ -693,6 +760,9 @@ class PlaybackController(
     companion object {
         const val HEARTBEAT_MS = 15_000L
         const val FLUSH_TIMEOUT_MS = 3_000L
+
+        /** How long a stopped file waits for the server's reason before the local one shows. */
+        const val ANSWER_WAIT_MS = 5_000L
         private const val RESUME_RESET_FRACTION = 0.97
 
         /** App-side reason (never from the server): stopped offline for an unknown reason. */
