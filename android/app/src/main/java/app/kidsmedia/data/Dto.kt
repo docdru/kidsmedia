@@ -81,9 +81,14 @@ data class LibraryGroup(
     val cover: ThumbRef? = null,
     val status: Status = Status(),
     val items: List<LibraryItem> = emptyList(),
-    val offline: Boolean = false
+    val offline: Boolean = false,
+    /** Files continue where they stopped (SPEC §5.3). Older servers don't send it. */
+    val resume: Boolean? = null
 ) {
     val isVideo: Boolean get() = kind == "video"
+
+    /** [resume], or the server's default for the kind when it isn't known. */
+    val resumes: Boolean get() = resume ?: (kind != "music")
 }
 
 @Serializable

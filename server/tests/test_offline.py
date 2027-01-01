@@ -1,6 +1,7 @@
 """M7 offline mode: flags, downloads, the rules snapshot and syncing offline plays."""
 
 from pathlib import Path
+from typing import Any
 
 from fastapi.testclient import TestClient
 
@@ -21,6 +22,7 @@ def test_offline_flags_reach_the_library(
     assert lib[moon]["offline"] and lib[moon]["items"][0]["offline"]
     assert not lib[music]["offline"] and lib[music]["items"][0]["offline"]
     assert lib[moon]["items"][0]["size"] > 0
+    assert lib[moon]["resume"] and not lib[music]["resume"]  # §5.3: the tablet follows it too
     assert tablet.c.get(f"/api/media/{a}/download", headers=tablet.h).status_code == 200
 
 
@@ -116,6 +118,34 @@ def test_batch_books_offline_plays_once(
     assert tablet.start(b)["reason"] == "item_limit"
     # ... and the episode resumes where the car ride ended.
     assert tablet.start(a)["position_ms"] == 900_000
+
+
+def test_a_late_offline_play_keeps_the_newer_position(
+    admin: TestClient, tablet: Tablet, settings: Settings, audio_file: Path
+) -> None:
+    moon = group(admin, "audiobook", "Moon")
+    a = add_media(settings, audio_file, moon, 1800, "a")
+
+    def batch(*events: dict[str, Any]) -> None:
+        r = tablet.c.post("/api/play/batch", headers=tablet.h, json={"events": list(events)})
+        assert r.json()["accepted"] == len(events)
+
+    def event(n: int, at: str, position_ms: int) -> dict[str, Any]:
+        return {
+            "event_id": f"e-late-{n}",
+            "media_id": a,
+            "started_at": f"2026-11-07T{at}:00+01:00",
+            "seconds": 60,
+            "position_ms": position_ms,
+        }
+
+    # Two offline plays in one batch: the later one is where the child stopped.
+    batch(event(1, "09:00", 60_000), event(2, "09:10", 120_000))
+    assert tablet.start(a)["position_ms"] == 120_000
+    # Played on online; an older offline play that arrives only now doesn't go back.
+    tablet.play(a, 300, position_ms=420_000)
+    batch(event(3, "09:20", 180_000))
+    assert tablet.start(a)["position_ms"] == 420_000
 
 
 def test_batch_caps_and_clocks(

@@ -128,8 +128,21 @@ def _ensure_play_row(
 
 
 def _store_position(
-    conn: Connection, device: Device, m: Row[Any], g: Row[Any], position_ms: int, now: datetime
+    conn: Connection,
+    device: Device,
+    m: Row[Any],
+    g: Row[Any],
+    position_ms: int,
+    at: datetime,
+    *,
+    keep_newer: bool = False,
 ) -> None:
+    """Remember where the child stopped (§5.3).
+
+    at: when the file was at this position.
+    keep_newer: an offline play can arrive after the file was played on online; then the
+    newer position stays.
+    """
     if not g.resume:
         return  # §5.3: resume = false -> positions are not persisted
     duration_ms = int(m.duration_s * 1000)
@@ -139,11 +152,12 @@ def _store_position(
     conn.execute(
         sqlite_insert(positions)
         .values(
-            profile_id=device.profile_id, media_id=m.id, position_ms=value, updated_at=to_db(now)
+            profile_id=device.profile_id, media_id=m.id, position_ms=value, updated_at=to_db(at)
         )
         .on_conflict_do_update(
             index_elements=["profile_id", "media_id"],
-            set_={"position_ms": value, "updated_at": to_db(now)},
+            set_={"position_ms": value, "updated_at": to_db(at)},
+            where=positions.c.updated_at <= to_db(at) if keep_newer else None,
         )
     )
 

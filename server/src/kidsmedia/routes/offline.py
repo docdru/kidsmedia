@@ -260,7 +260,8 @@ def play_batch(
             .where(plays.c.id == row.id)
             .values(seconds=row.seconds + min(ev.seconds, MAX_EVENT_SECONDS), last_at=to_db(now))
         )
-        _store_position(conn, device, m, g, ev.position_ms, now)
+        ended = min(started + timedelta(seconds=min(ev.seconds, MAX_EVENT_SECONDS)), now)
+        _store_position(conn, device, m, g, ev.position_ms, ended, keep_newer=True)
         if gems and ev.seconds > 0:
             # §16.2: the listen happened offline, so it is paid with what is left (down
             # to 0); the app already checked the balance it had.

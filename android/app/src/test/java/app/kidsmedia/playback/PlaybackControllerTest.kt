@@ -1,13 +1,23 @@
 package app.kidsmedia.playback
 
+import android.content.ContextWrapper
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import app.kidsmedia.data.ApiJson
 import app.kidsmedia.data.Credentials
 import app.kidsmedia.data.KidsApi
 import app.kidsmedia.data.LibraryGroup
 import app.kidsmedia.data.LibraryItem
+import app.kidsmedia.data.Snapshot
+import app.kidsmedia.data.SnapshotRule
+import app.kidsmedia.data.SnapshotUsage
 import app.kidsmedia.data.buildHttpClient
+import app.kidsmedia.offline.OfflineStore
+import app.kidsmedia.offline.PositionMemory
+import app.kidsmedia.offline.TrustedClock
+import java.io.File
 import java.lang.reflect.Proxy
+import java.nio.file.Files
 import java.util.Collections
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -31,8 +41,12 @@ import org.junit.Test
  */
 class PlaybackControllerTest {
     private val server = MockWebServer()
+    private val credentials by lazy { FakeCredentials(server.url("/").toString().trimEnd('/'), "secret-token") }
+    private val http by lazy { buildHttpClient(credentials) }
+    private val api by lazy { KidsApi(http, credentials) }
     private lateinit var controller: PlaybackController
     private var player = FakePlayer()
+    private val dir = Files.createTempDirectory("kidsmedia").toFile()
 
     private class FakeCredentials(override val baseUrl: String?, override val token: String?) : Credentials
 
@@ -49,6 +63,8 @@ class PlaybackControllerTest {
 
         @Volatile var positionMs = 0L
         var items: List<MediaItem> = emptyList()
+
+        @Volatile var index = 0
 
         val proxy: Player =
             Proxy.newProxyInstance(Player::class.java.classLoader, arrayOf(Player::class.java)) { self, method, raw ->
@@ -74,13 +90,20 @@ class PlaybackControllerTest {
                     }
                     "setMediaItems" -> {
                         items = (args[0] as List<*>).map { it as MediaItem }
+                        index = args[1] as Int
                         positionMs = args[2] as Long
                     }
                     "getPlaybackState" -> return@newProxyInstance state
                     "getCurrentPosition" -> return@newProxyInstance positionMs
-                    "getCurrentMediaItem" -> return@newProxyInstance items.firstOrNull()
+                    "getCurrentMediaItem" -> return@newProxyInstance items.getOrNull(index)
+                    "getMediaItemCount" -> return@newProxyInstance items.size
+                    "getMediaItemAt" -> return@newProxyInstance items[args[0] as Int]
                     "getPlayWhenReady" -> return@newProxyInstance playWhenReady
-                    "seekTo" -> calls += "seekTo=${args.last()}"
+                    "seekTo" -> {
+                        if (args.size == 2) index = args[0] as Int
+                        positionMs = args.last() as Long
+                        calls += "seekTo=${args.last()}"
+                    }
                     "isPlaying" -> return@newProxyInstance playWhenReady && state == Player.STATE_READY
                     "equals" -> return@newProxyInstance (self === args[0])
                     "hashCode" -> return@newProxyInstance 1
@@ -108,8 +131,6 @@ class PlaybackControllerTest {
     @Before
     fun setUp() {
         server.start()
-        val credentials = FakeCredentials(server.url("/").toString().trimEnd('/'), "secret-token")
-        val api = KidsApi(buildHttpClient(credentials), credentials)
         controller = PlaybackController(api, CoroutineScope(Dispatchers.Unconfined), { System.nanoTime() / 1_000_000 })
         controller.attach(host())
     }
@@ -121,6 +142,7 @@ class PlaybackControllerTest {
     @After
     fun tearDown() {
         server.shutdown()
+        dir.deleteRecursively()
     }
 
     private fun allowed(session: String) =
@@ -295,5 +317,152 @@ class PlaybackControllerTest {
 
         assertEquals(emptyList<MediaItem>(), player.items)
         assertNull(controller.player.value)
+    }
+
+    // ---- the position when the time runs out (SPEC §5.3) ----
+
+    private val stories = group.copy(id = 2, name = "Moon Pirates", kind = "audiobook")
+    private var nowMs = 0L
+
+    /** The app starts: a new controller and player, with what the tablet stored before. */
+    private fun startApp(store: OfflineStore? = null) {
+        player = FakePlayer()
+        val positions = store?.positions ?: PositionMemory(File(dir, "positions.json"))
+        controller = PlaybackController(api, CoroutineScope(Dispatchers.Unconfined), { nowMs }, store, positions)
+        controller.attach(host())
+    }
+
+    private fun lastBeat(): String {
+        var body: String? = null
+        while (true) {
+            val request = server.takeRequest(200, TimeUnit.MILLISECONDS) ?: break
+            if (request.path == "/api/play/heartbeat") body = request.body.readUtf8()
+        }
+        return checkNotNull(body)
+    }
+
+    @Test
+    fun aDeniedSkipKeepsThePlaceInTheFile() {
+        startApp()
+        server.enqueue(allowed("s1"))
+        runBlocking { assertTrue(controller.play(stories, 0)) }
+        player.positionMs = 42_000
+        controller.tick()
+
+        // The child skips, but the time is up: the next file may not start.
+        server.enqueue(MockResponse().setBody("""{"allowed":true}"""))
+        server.enqueue(MockResponse().setBody("""{"allowed":false,"reason":"minute_limit"}"""))
+        player.index = 1
+        player.positionMs = 0
+        checkNotNull(player.listener).onMediaItemTransition(
+            MediaItem.Builder().setMediaId("2").build(),
+            Player.MEDIA_ITEM_TRANSITION_REASON_SEEK
+        )
+        waitFor("the reason screen") { controller.block.value != null && player.volume == 1f }
+
+        // The player is back on the first file, where it was.
+        assertEquals(0, player.index)
+        assertEquals(42_000L, player.positionMs)
+
+        // The next start reports that place, not the start of the other file.
+        server.enqueue(MockResponse().setBody("""{"allowed":true}"""))
+        server.enqueue(MockResponse().setBody("""{"allowed":false,"reason":"minute_limit"}"""))
+        runBlocking { assertFalse(controller.play(stories, 0)) }
+        assertTrue(lastBeat().contains("\"position_ms\":42000"))
+    }
+
+    @Test
+    fun timeUpWithoutAConnectionKeepsThePositionWhenTheAppEnds() {
+        startApp()
+        server.enqueue(
+            MockResponse().setBody(
+                """{"allowed":true,"play_session_id":"s1","position_ms":0,"remaining_seconds":60}"""
+            )
+        )
+        runBlocking { assertTrue(controller.play(stories, 0)) }
+        player.positionMs = 60_000
+        nowMs += 60_000
+        server.enqueue(MockResponse().setResponseCode(502)) // the server can't be reached
+        controller.tick()
+        waitFor("the reason screen") { controller.block.value != null }
+
+        // Android ends the app. The server still has the old position.
+        startApp()
+        server.enqueue(allowed("s2"))
+        runBlocking { assertTrue(controller.play(stories, 0)) }
+        assertEquals(60_000L, player.positionMs)
+    }
+
+    @Test
+    fun musicStillStartsFromTheBeginning() {
+        startApp()
+        server.enqueue(allowed("s1"))
+        runBlocking { assertTrue(controller.play(group, 0)) }
+        player.positionMs = 60_000
+        controller.detach()
+
+        startApp()
+        server.enqueue(allowed("s2"))
+        runBlocking { assertTrue(controller.play(group, 0)) }
+        assertEquals(0L, player.positionMs)
+    }
+
+    /** A tablet with both stories downloaded and 1 minute of playing a day. */
+    private fun offlineStore(): OfflineStore {
+        val offline = File(dir, "offline").apply { mkdirs() }
+        File(offline, "media").mkdirs()
+        listOf("1", "2").forEach { File(offline, "media/$it").writeText("x") }
+        val snapshot =
+            Snapshot(
+                serverTime = "2026-11-07T12:00:00+01:00",
+                timeZone = "Europe/Berlin",
+                groupIds = listOf(2),
+                rules = listOf(SnapshotRule(1, days = (0..6).toList(), allGroups = true, maxMinutes = 1)),
+                usage = SnapshotUsage("2026-11-07")
+            )
+        File(offline, "snapshot.json").writeText(ApiJson.encodeToString(Snapshot.serializer(), snapshot))
+        val context =
+            object : ContextWrapper(null) {
+                override fun getFilesDir(): File = dir
+            }
+        val noon = 1_794_049_200_000L // 2026-11-07 12:00 in Berlin
+        return OfflineStore(context, http, api, TrustedClock({ nowMs }, { noon + nowMs }, { null }))
+    }
+
+    @Test
+    fun timeUpOfflineContinuesThereTheNextDay() {
+        startApp(offlineStore())
+        server.shutdown()
+        runBlocking { assertTrue(controller.play(stories, 0)) }
+        checkNotNull(player.listener).onIsPlayingChanged(true)
+        player.positionMs = 60_000
+        nowMs += 60_000
+        controller.tick()
+        assertEquals("minute_limit", controller.block.value?.reason)
+        assertFalse(player.playWhenReady)
+
+        // The next day, still offline, after Android ended the app.
+        nowMs += TimeUnit.DAYS.toMillis(1)
+        startApp(offlineStore())
+        runBlocking { assertTrue(controller.play(stories, 0)) }
+        assertEquals(60_000L, player.positionMs)
+    }
+
+    @Test
+    fun aNewPlayerForAnotherKindDoesNotResetTheOfflinePosition() {
+        val store = offlineStore()
+        startApp(store)
+        server.shutdown()
+        runBlocking { assertTrue(controller.play(stories, 0)) }
+        checkNotNull(player.listener).onIsPlayingChanged(true)
+        player.positionMs = 30_000
+        nowMs += 30_000
+        player = FakePlayer() // the service builds a video player, which stands at 0
+        val film = stories.copy(id = 3, kind = "video", items = listOf(LibraryItem(2, "Two", 200.0)))
+        runBlocking { assertTrue(controller.play(film, 0)) }
+
+        waitFor("the queued play") { store.pendingEvents().isNotEmpty() }
+        assertEquals(30_000L, store.pendingEvents().single().positionMs)
+        assertEquals(30_000L, store.positions.latest(1))
     }
 }

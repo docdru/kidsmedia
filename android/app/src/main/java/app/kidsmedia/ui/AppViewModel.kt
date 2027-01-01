@@ -291,7 +291,10 @@ class AppViewModel(private val graph: Graph) : ViewModel() {
                 refreshRewards()
             }
         } catch (e: ApiException) {
-            if (e.status == 401) graph.prefs.clear() // revoked: back to pairing (SPEC §5.1)
+            if (e.status == 401) { // revoked: back to pairing (SPEC §5.1)
+                graph.offline.positions.clear()
+                graph.prefs.clear()
+            }
         } catch (e: IOException) {
             _offline.value = true
             // Show the last known library; only downloaded items can play (M7).
@@ -907,6 +910,7 @@ class AppViewModel(private val graph: Graph) : ViewModel() {
     /** Settings → "Pair again": forget the token; the setup screen follows. */
     fun unpair() {
         graph.playback.stop()
+        graph.offline.positions.clear()
         _screen.value = Screen.Home
         _library.value = null
         _activities.value = null

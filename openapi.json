@@ -2611,6 +2611,11 @@
             "title": "Offline",
             "type": "boolean"
           },
+          "resume": {
+            "default": true,
+            "title": "Resume",
+            "type": "boolean"
+          },
           "status": {
             "$ref": "#/components/schemas/Status"
           }
