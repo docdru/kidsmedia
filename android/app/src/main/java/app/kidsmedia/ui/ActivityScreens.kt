@@ -680,12 +680,13 @@ fun StoryScreen(
         lineHeight = 30.sp
     )
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Ground)) {
+    // The space of the mini player is kept free outside the scrolling, so no card ever moves under it.
+    BoxWithConstraints(Modifier.fillMaxSize().background(Ground).padding(bottom = bottomInset)) {
         // Portrait (a tablet held upright): the chapters get their own row, the story text the
         // card's full width, and the four activities a 2 x 2 grid; the screen scrolls if needed.
         // Landscape: everything fits without scrolling, in smaller sizes on a low screen. Only if
         // that isn't enough either (a very low window, large system text) the screen scrolls.
-        val fit = storyFit(maxWidth.value, (maxHeight - bottomInset).value, LocalDensity.current.fontScale)
+        val fit = storyFit(maxWidth.value, maxHeight.value, LocalDensity.current.fontScale)
         val narrow = fit == StoryFit.STACKED
         val short = fit == StoryFit.SHORT || fit == StoryFit.SHORT_SCROLLING
         val scrolls = narrow || fit == StoryFit.SHORT_SCROLLING
@@ -695,7 +696,7 @@ fun StoryScreen(
                 .fillMaxSize()
                 .then(if (scrolls) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .padding(horizontal = if (narrow) 24.dp else 40.dp)
-                .padding(top = edge, bottom = bottomInset + if (short) 12.dp else edge),
+                .padding(top = edge, bottom = if (short) 12.dp else edge),
             verticalArrangement = Arrangement.spacedBy(if (short) 12.dp else 20.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
