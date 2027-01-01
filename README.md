@@ -58,7 +58,7 @@ Docker on a Linux server behind the existing host nginx (Let's Encrypt). App and
 
 ## Releases
 
-Pushing a tag like `v1.0.0` publishes the Docker image `ghcr.io/docdru/kidsmedia:1.0.0` and a GitHub Release. Both carry the signed APK of the same tag, so tablets update themselves (SPEC §4.3).
+Pushing a tag like `v1.0.0` publishes the Docker image `ghcr.io/docdru/kidsmedia:1.0.0` and a GitHub Release. Both carry the signed APK of the same tag, so tablets update themselves (SPEC §4.3). The image is signed with cosign: `deploy/README.md` shows how to check it, how to install releases with tap-deploy, and how to protect the release tags.
 
 In a fork, set up your own keystore first (`deploy/README.md` → "Signing the app"); without one the release has no APK. Keep your keystore safe: updates to an installed app must be signed with the same key. Private story packs and voices come from a WebDAV folder (`deploy/README.md` → "Story packs and voices on WebDAV").
 

@@ -4,6 +4,38 @@
 
 Set `KIDSMEDIA_TAG` in `/opt/kidsmedia/.env` to the new release, then `cd /opt/kidsmedia && sudo docker compose pull && sudo docker compose up -d`. The tag is required: `docker compose` stops with a message when it is missing.
 
+Or install releases from a web page with [tap-deploy](https://github.com/docdru/tap-deploy), which only accepts images signed by this repository's release workflow. The entry in its `helper.toml`:
+
+```toml
+[apps.kidsmedia]
+title = "Kids Media"
+dir = "/opt/kidsmedia"
+services = ["kidsmedia"]
+
+[apps.kidsmedia.update]
+workflow = "docdru/kidsmedia/.github/workflows/release.yml"
+images = { kidsmedia = "ghcr.io/docdru/kidsmedia" }
+backup = ["data/kidsmedia.db"]
+```
+
+- `data/kidsmedia.db` is the only database. The other folders in `data/` (media, covers, voices, photos, the app) are not copied.
+- tap-deploy pins the image in `compose.override.yml`. From then on `KIDSMEDIA_TAG` in `.env` has no effect.
+- Releases up to 0.16.2 are not signed, so tap-deploy can't install them.
+
+## Checking a release
+
+Needs [cosign](https://github.com/sigstore/cosign) 3. This succeeds only if `release.yml` of this repository signed the image for exactly this tag:
+
+```bash
+VERSION=1.2.3
+cosign verify "ghcr.io/docdru/kidsmedia:$VERSION" \
+  -a image=ghcr.io/docdru/kidsmedia \
+  --certificate-identity "https://github.com/docdru/kidsmedia/.github/workflows/release.yml@refs/tags/v$VERSION" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-github-workflow-repository docdru/kidsmedia \
+  --certificate-github-workflow-trigger push
+```
+
 ## Install
 
 Installation and nginx: see `install.sh`, `docker-compose.yml`, `nginx/kidsmedia.conf` and SPEC §4.1. Settings: `.env.example`.
@@ -108,6 +140,15 @@ Tablets update themselves when the release image carries a signed APK (SPEC §4.
 3. Recommended: add the environment variable `ANDROID_CERT_SHA256`, the SHA-256 fingerprint of the certificate (`keytool -list -v -keystore release.jks` shows it, with or without colons). A release signed with another key then fails.
 
 Keep the keystore and its passwords in a safe place outside GitHub: secrets can't be read back, and updates to an installed app must be signed with the same key. Without a keystore the release works but has no APK.
+
+## Protecting the release tags
+
+Whoever can push a tag `v1.2.3` can publish a signed release. Turn on two-factor login for the GitHub account, and add two tag rulesets (GitHub → Settings → Rules → Rulesets → New ruleset → New tag ruleset). Both: *Enforcement status* Active, *Target tags* → *Include by pattern* `v*`. They are separate because a bypass applies to every rule in a ruleset.
+
+1. *Restrict creations*, with yourself (the role *Repository admin*) in the bypass list. Only you can release.
+2. *Restrict updates* and *Restrict deletions*, with an empty bypass list. Nobody can move or delete a release tag.
+
+A release made on GitHub's release page, which creates the tag as well, still works: the workflow adds the APK to it.
 
 ## Moving from a private image to the public one
 
