@@ -596,6 +596,26 @@ class PlaybackControllerTest {
         assertNotNull(controller.nowPlaying.value)
     }
 
+    @Test
+    fun playAfterTheTimeEndedDuringAPauseShowsAReasonWithoutAnAnswer() {
+        playWithAMinuteLeft()
+        controller.togglePlay()
+        nowMs += 120_000
+        controller.tick()
+        server.enqueue(MockResponse().setBody(lockout).setHeadersDelay(1, TimeUnit.SECONDS))
+        controller.togglePlay()
+        assertFalse(player.playWhenReady)
+
+        // Pressing again doesn't start the wait over.
+        nowMs += PlaybackController.ANSWER_WAIT_MS - 1_000
+        controller.togglePlay()
+        controller.tick()
+        assertNull(controller.block.value)
+        nowMs += 1_000
+        controller.tick()
+        assertEquals(PlaybackController.PAUSE_REASON, controller.block.value?.reason)
+    }
+
     /** A tablet with both stories downloaded and 1 minute of playing a day. */
     private fun offlineStore(): OfflineStore {
         val offline = File(dir, "offline").apply { mkdirs() }

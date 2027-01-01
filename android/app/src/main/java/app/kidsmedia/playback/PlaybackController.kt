@@ -86,7 +86,8 @@ class PlaybackController(
     private var beating = false
     private var forceQueued = false
 
-    // When the countdown stopped the file and the server was asked why; null = it didn't.
+    // When the server was asked why the file must stop: the countdown stopped it, or the child
+    // pressed play on a file whose time ended while it was paused. null = not asked.
     private var stopAskedAt: Long? = null
 
     // The local explanation shown because the server took too long. Its answer replaces it.
@@ -224,6 +225,8 @@ class PlaybackController(
             p.pause()
         } else {
             if (guard.expired()) {
+                // Starts the wait for [ANSWER_WAIT_MS]; pressing again doesn't start it over.
+                stopAskedAt = stopAskedAt ?: clock()
                 scope.launch { beat(force = true) }
                 return
             }
@@ -301,7 +304,7 @@ class PlaybackController(
      * child must never be left on a stopped player without a word: if no answer (or no usable
      * one) is there after [ANSWER_WAIT_MS], the local rules give the reason. That also covers a
      * tablet that fell asleep during the request and a service that was stopped meanwhile.
-     * A file the child paused before is left alone: the next press on play asks.
+     * A file the child paused before is left alone: the next press on play asks, with the same wait.
      */
     private fun enforceTimeUp(p: Player) {
         if (wantsToPlay(p)) {
