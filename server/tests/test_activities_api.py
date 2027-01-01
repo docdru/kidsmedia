@@ -1006,7 +1006,7 @@ def test_example_from_a_folder_imports_its_pictures(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    body = pack("folder-world", chapters=2) | {"cover": "cover.png"}
+    body: dict[str, Any] = pack("folder-world", chapters=2) | {"cover": "cover.png"}
     body["chapters"][1]["image"] = "chapter-2.png"
     files = {"cover.png": png(), "chapter-2.png": png((10, 120, 200), (40, 40))}
     example_folder(tmp_path / "packs", "folder-world", body, files)
@@ -1094,7 +1094,7 @@ def picture_zip(body: dict[str, Any], colors: dict[str, tuple[int, int, int]]) -
 def test_chapter_pictures_round_trip(
     admin: TestClient, device_token: str, settings: Settings
 ) -> None:
-    body = pack(chapters=3) | {"cover": "cover.png"}
+    body: dict[str, Any] = pack(chapters=3) | {"cover": "cover.png"}
     body["chapters"][0]["image"] = "chapter-1.png"
     body["chapters"][2]["image"] = "chapter-3.png"
     colors = {"cover.png": (1, 2, 3), "chapter-1.png": (200, 0, 0), "chapter-3.png": (0, 0, 200)}
@@ -1228,7 +1228,7 @@ def test_chapter_image_needs_csrf(admin: TestClient) -> None:
 
 
 def test_export_zip_keeps_pictures_on_reimport(admin: TestClient, settings: Settings) -> None:
-    body = pack(chapters=2) | {"cover": "c.png"}
+    body: dict[str, Any] = pack(chapters=2) | {"cover": "c.png"}
     body["chapters"][1]["image"] = "two.png"
     raw = picture_zip(body, {"c.png": (1, 2, 3), "two.png": (4, 5, 6)})
     world_id = admin.put("/api/admin/worlds/import", content=raw).json()["world_id"]

@@ -173,7 +173,7 @@ def test_deleting_a_world_keeps_the_stars(
 def test_album_stickers_are_the_chapter_pictures(
     admin: TestClient, device_token: str, settings: Settings
 ) -> None:
-    body = pack(chapters=3) | {"cover": "cover.png"}
+    body: dict[str, Any] = pack(chapters=3) | {"cover": "cover.png"}
     body["chapters"][0]["image"] = "chapter-1.png"
     colors = {"cover.png": (1, 2, 3), "chapter-1.png": (200, 0, 0)}
     r = admin.put("/api/admin/worlds/import", content=picture_zip(body, colors))
