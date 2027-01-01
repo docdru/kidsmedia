@@ -135,7 +135,7 @@ class PlaybackController(
      */
     fun detach() {
         val positionMs = sessionPosition()
-        item?.let { notePosition(group, it, positionMs, sent = false) } // the app may end with the service
+        item?.let { notePosition(group, it, positionMs) } // the app may end with the service
         _player.value?.removeListener(listener)
         _player.value = null
         guard.setPlaying(false)
@@ -365,8 +365,9 @@ class PlaybackController(
         beating = true
         lastBeatAt = clock()
         val playWanted = p.playWhenReady
-        val g = group
         val positionMs = sessionPosition()
+        // Unsent until the answer is here: a newer position noted in the meantime then stays.
+        val noted = notePosition(group, current, positionMs)
         // After a forced beat: play on, unless the child pressed pause while it was in flight.
         val playOn = {
             val pausedMeanwhile = playWanted && !p.playWhenReady
@@ -382,7 +383,7 @@ class PlaybackController(
                         positionMs
                     )
                 )
-            if (session == sessionId) notePosition(g, current, positionMs, sent = true)
+            if (noted != null) positions?.markSent(current.id, noted)
             _offline.value = false
             if (!answer.allowed) {
                 p.pause()
@@ -394,7 +395,6 @@ class PlaybackController(
                 playOn()
             }
         } catch (e: ApiException) {
-            if (session == sessionId) notePosition(g, current, positionMs, sent = false)
             if (e.status == 404 && e.reason == "unknown_session") {
                 if (restartSession(current)) playOn()
             } else if (guard.expired()) {
@@ -402,7 +402,6 @@ class PlaybackController(
             }
         } catch (e: IOException) {
             _offline.value = true
-            if (session == sessionId) notePosition(g, current, positionMs, sent = false)
             if (guard.expired()) _block.value = offlineStop(current) // offline and out of time
         } finally {
             beating = false
@@ -425,7 +424,7 @@ class PlaybackController(
         val current = item ?: return null
         val session = sessionId ?: return null
         val request = HeartbeatRequest(current.id, session, guard.playedSecondsTotal(), positionMs)
-        val noted = notePosition(group, current, positionMs, sent = false)
+        val noted = notePosition(group, current, positionMs)
         return scope.launch {
             try {
                 api.heartbeat(request)
@@ -539,7 +538,7 @@ class PlaybackController(
         lastBeatAt = clock()
         val g = group ?: return
         val positionMs = sessionPosition()
-        notePosition(g, current, positionMs, sent = false)
+        notePosition(g, current, positionMs)
         val decision = store?.decide(g.id, current.id, guard.playedSecondsTotal(), sessionStartedAt) ?: return
         val itemLeft = (current.durationS - positionMs / 1000.0).coerceAtLeast(0.0)
         when {
@@ -604,7 +603,7 @@ class PlaybackController(
         val started = sessionStartedAt
         if (offlineSession && store != null && current != null && g != null && started != null) {
             val positionMs = sessionPosition()
-            notePosition(g, current, positionMs, sent = false)
+            notePosition(g, current, positionMs)
             val event =
                 OfflineEvent(
                     eventId = UUID.randomUUID().toString(),
@@ -629,8 +628,10 @@ class PlaybackController(
      */
     private fun sessionPosition(): Long {
         val p = _player.value
-        if (p != null && !advancing && isSessionFile(p.currentMediaItem)) lastPositionMs = p.currentPosition
-        return lastPositionMs.coerceAtLeast(0)
+        if (p != null && !advancing && isSessionFile(p.currentMediaItem)) {
+            lastPositionMs = p.currentPosition.coerceAtLeast(0) // the server refuses a negative one
+        }
+        return lastPositionMs
     }
 
     /** SPEC §5.3: a file stopped in its last 3 % starts from the beginning next time. */
@@ -638,9 +639,9 @@ class PlaybackController(
         if (positionMs >= item.durationS * 1000 * RESUME_RESET_FRACTION) 0 else positionMs
 
     /** Remember on the tablet where [item] is (SPEC §5.3). Returns what was noted, null if nothing. */
-    private fun notePosition(group: LibraryGroup?, item: LibraryItem, positionMs: Long, sent: Boolean): Long? {
+    private fun notePosition(group: LibraryGroup?, item: LibraryItem, positionMs: Long): Long? {
         if (positions == null || sessionId == null || group?.resumes != true) return null
-        return resumePoint(item, positionMs).also { positions.note(item.id, it, sent) }
+        return resumePoint(item, positionMs).also { positions.note(item.id, it) }
     }
 
     /** Where [item] starts. [serverMs]: the server's answer, null when offline. */

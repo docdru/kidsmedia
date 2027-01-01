@@ -394,6 +394,46 @@ class PlaybackControllerTest {
     }
 
     @Test
+    fun aLateAnswerDoesNotReplaceANewerPosition() {
+        startApp()
+        server.enqueue(allowed("s1"))
+        runBlocking { assertTrue(controller.play(stories, 0)) }
+        player.positionMs = 42_000
+        server.enqueue(
+            MockResponse().setBody(
+                """{"allowed":true,"remaining_seconds":99}"""
+            ).setHeadersDelay(300, TimeUnit.MILLISECONDS)
+        )
+        checkNotNull(player.listener).onIsPlayingChanged(true)
+        player.positionMs = 50_000
+        controller.detach() // the service stops while the heartbeat with 42 s is on its way
+        waitFor("the answer") { controller.nowPlaying.value?.remainingSeconds != null }
+
+        startApp()
+        server.enqueue(allowed("s2"))
+        runBlocking { assertTrue(controller.play(stories, 0)) }
+        assertEquals(50_000L, player.positionMs)
+    }
+
+    @Test
+    fun aPlayerWithoutAPositionNeverSendsANegativeOne() {
+        startApp()
+        server.enqueue(allowed("s1"))
+        runBlocking { assertTrue(controller.play(stories, 0)) }
+        player.positionMs = Long.MIN_VALUE + 1 // C.TIME_UNSET
+        controller.tick()
+        server.enqueue(MockResponse().setBody("""{"allowed":true}"""))
+        server.enqueue(MockResponse().setBody("""{"allowed":false,"reason":"minute_limit"}"""))
+        player.index = 1
+        checkNotNull(player.listener).onMediaItemTransition(
+            MediaItem.Builder().setMediaId("2").build(),
+            Player.MEDIA_ITEM_TRANSITION_REASON_SEEK
+        )
+        waitFor("the reason screen") { controller.block.value != null && player.volume == 1f }
+        assertTrue(lastBeat().contains("\"position_ms\":0"))
+    }
+
+    @Test
     fun musicStillStartsFromTheBeginning() {
         startApp()
         server.enqueue(allowed("s1"))

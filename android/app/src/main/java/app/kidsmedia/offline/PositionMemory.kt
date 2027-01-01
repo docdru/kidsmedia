@@ -30,17 +30,18 @@ class PositionMemory(private val file: File) {
     @Synchronized
     fun unsent(mediaId: Int): Long? = load()[mediaId]?.takeIf { !it.sent }?.positionMs
 
-    /** The file is at [positionMs]. A position the server already has stays marked as sent. */
+    /** The file is at [positionMs]: unsent until [markSent], unless the server already has this one. */
     @Synchronized
-    fun note(mediaId: Int, positionMs: Long, sent: Boolean) {
-        val known = load()[mediaId]?.let { it.sent && it.positionMs == positionMs } ?: false
-        save(load() + (mediaId to StoredPosition(positionMs, sent || known)))
+    fun note(mediaId: Int, positionMs: Long) {
+        if (load()[mediaId]?.positionMs == positionMs) return
+        save(load() + (mediaId to StoredPosition(positionMs)))
     }
 
     /** The server has [positionMs] now. A newer position noted in the meantime stays unsent. */
     @Synchronized
     fun markSent(mediaId: Int, positionMs: Long) {
-        if (load()[mediaId]?.positionMs == positionMs) note(mediaId, positionMs, sent = true)
+        if (load()[mediaId]?.positionMs != positionMs) return
+        save(load() + (mediaId to StoredPosition(positionMs, sent = true)))
     }
 
     /** A fresh library brings the server's positions, so the ones it already had can go. */
