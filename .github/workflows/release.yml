@@ -12,11 +12,19 @@ name: release
 # and optionally the variable ANDROID_CERT_SHA256, the expected signing certificate:
 # another key fails the release instead of publishing an app no tablet accepts.
 #
+# The image is signed with cosign, without a key: the certificate names this file, the
+# repository and the tag. tap-deploy (and anyone with "cosign verify", deploy/README.md →
+# "Checking a release") accepts only that. So:
+#   - only a pushed version tag may start this workflow: no workflow_dispatch, no workflow_call
+#   - renaming this file changes the signer
+#   - only the job "sign" has id-token: write. It sees no keystore and builds nothing
+#   - the image gets its tags after it is signed, so a version tag is never unsigned
+#
 # Actions are pinned to a commit, with the version as a comment; Dependabot updates both.
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
 
 permissions:
   contents: read
@@ -99,14 +107,24 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Builds and pushes by digest only: no tag points to the image yet.
   image:
     needs: apk
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
       packages: write
+    outputs:
+      name: ${{ steps.name.outputs.name }}
+      digest: ${{ steps.build.outputs.digest }}
+      tags: ${{ steps.meta.outputs.tags }}
     steps:
+      - name: Image name
+        id: name
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.apk.outputs.signed == 'true'
         with:
@@ -117,7 +135,7 @@ jobs:
       - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         id: meta
         with:
-          images: ghcr.io/${{ github.repository }}
+          images: ${{ steps.name.outputs.name }}
           tags: |
             type=sha
             type=semver,pattern={{version}}
@@ -127,24 +145,82 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: build
         with:
           context: .
           platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          outputs: type=image,name=${{ steps.name.outputs.name }},push-by-digest=true,name-canonical=true,push=true
           labels: ${{ steps.meta.outputs.labels }}
           build-args: KIDSMEDIA_VERSION=${{ github.ref_name }}
           # No cache: nothing from other runs goes into a release.
 
+  # Signs the digest of the multi-platform index, then sets the tags.
+  sign:
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      packages: write
+      id-token: write # the signature's identity; no other job may have this
+    env:
+      IMAGE: ${{ needs.image.outputs.name }}
+      DIGEST: ${{ needs.image.outputs.digest }}
+    steps:
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.7
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Sign
+        # The name is signed too: the signature alone doesn't say which image it is for.
+        run: cosign sign --yes -a "image=$IMAGE" "$IMAGE@$DIGEST"
+      - name: Check the signature like tap-deploy does
+        run: |
+          cosign verify "$IMAGE@$DIGEST" -a "image=$IMAGE" \
+            --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@$GITHUB_REF" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-github-workflow-repository "$GITHUB_REPOSITORY" \
+            --certificate-github-workflow-trigger push > /dev/null
+      - name: Set the tags
+        env:
+          TAGS: ${{ needs.image.outputs.tags }}
+        run: |
+          while read -r tag; do
+            [ -n "$tag" ] || continue
+            docker buildx imagetools create --tag "$tag" "$IMAGE@$DIGEST"
+            got=$(docker buildx imagetools inspect "$tag" --format '{{.Manifest.Digest}}')
+            if [ "$got" != "$DIGEST" ]; then
+              echo "::error::$tag is $got, not the signed $DIGEST"; exit 1
+            fi
+          done <<< "$TAGS"
+
+  # A job of its own: it may write to the repository, so it must not be able to sign.
+  github-release:
+    needs: [apk, sign]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.apk.outputs.signed == 'true'
+        with:
+          name: apk-bundle
+          path: apk-bundle
       - name: GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SIGNED: ${{ needs.apk.outputs.signed }}
         # A release made by hand in the web UI (which also creates the tag) already exists.
         run: |
           if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release create "$GITHUB_REF_NAME" \
               --title "Kids Media ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag
           fi
-          if [ "${{ needs.apk.outputs.signed }}" = "true" ]; then
+          if [ "$SIGNED" = "true" ]; then
             gh release upload "$GITHUB_REF_NAME" apk-bundle/*.apk --clobber
           fi
